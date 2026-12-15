@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ApiClientError } from '../../../services/api-client';
 import { translate } from '../../ui-locale/ui-locale';
@@ -23,7 +23,7 @@ function setup(overrides:Partial<AttachmentApiPort>={}){
 it('saves reordered retained files and text atomically without deleting before acknowledgement',async()=>{
  const p=setup();render(<CommunityPostEditor {...p}/>);await screen.findByText(ids[0]+'.txt');
  fireEvent.click(screen.getByRole('button',{name:copy.up+': '+ids[1]+'.txt'}));
- fireEvent.change(screen.getByRole('textbox'),{target:{value:' Updated text '}});
+ fireEvent.change(screen.getByRole('textbox',{name:translate('vi','community.detail.content')}),{target:{value:' Updated text '}});
  expect(p.media.remove).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:save}));
  await waitFor(()=>expect(p.api.updatePost).toHaveBeenCalledWith(post.id,expect.objectContaining({content:'Updated text',attachmentIds:[ids[1],ids[0]],visibility:'PRIVATE'})));
  expect(p.onSaved).toHaveBeenCalledOnce();expect(p.media.remove).not.toHaveBeenCalled();
@@ -50,7 +50,7 @@ it('canceling retained edits never deletes the bound files or updates the parent
 });
 it('clears private editor data and blocks save when fresh metadata loses access',async()=>{
  const p=setup({status:vi.fn(async()=>{throw new ApiClientError('opaque',404,'ATTACHMENT_UNAVAILABLE');})});render(<CommunityPostEditor {...p}/>);
- await screen.findByRole('alert');expect(screen.getByRole('textbox')).toHaveValue('');expect(screen.getByRole('button',{name:save})).toBeDisabled();expect(screen.queryByText(ids[0]+'.txt')).not.toBeInTheDocument();expect(p.api.updatePost).not.toHaveBeenCalled();
+ await screen.findByRole('alert');expect(screen.getByRole('textbox',{name:translate('vi','community.detail.content')})).toHaveValue('');expect(screen.getByRole('button',{name:save})).toBeDisabled();expect(screen.queryByText(ids[0]+'.txt')).not.toBeInTheDocument();expect(p.api.updatePost).not.toHaveBeenCalled();
 });
 it('ignores an old parent acknowledgement after actor ownership changes',async()=>{
  const p=setup();let finish!:(post:CommunityPost)=>void;p.api.updatePost.mockImplementation(()=>new Promise(resolve=>{finish=resolve;}));const view=render(<CommunityPostEditor {...p}/>);await screen.findByText(ids[0]+'.txt');fireEvent.click(screen.getByRole('button',{name:save}));await waitFor(()=>expect(p.api.updatePost).toHaveBeenCalledOnce());
@@ -60,5 +60,16 @@ it('ignores an old parent acknowledgement after actor ownership changes',async()
 it('purges editor data when the upload itself loses authorization and cannot save retained IDs',async()=>{
  const p=setup({upload:vi.fn(async()=>{throw new ApiClientError('opaque',401,'AUTH_SESSION_EXPIRED');})}),view=render(<CommunityPostEditor {...p}/>);await screen.findByText(ids[0]+'.txt');
  fireEvent.change(view.container.querySelector('input[type=file]')!,{target:{files:[new File(['hello'],'new.txt',{type:'text/plain'})]}});
- await waitFor(()=>expect(screen.getByRole('textbox')).toHaveValue(''));expect(screen.getByRole('button',{name:save})).toBeDisabled();expect(screen.queryByText(ids[0]+'.txt')).not.toBeInTheDocument();expect(p.api.updatePost).not.toHaveBeenCalled();
+ await waitFor(()=>expect(screen.getByRole('textbox',{name:translate('vi','community.detail.content')})).toHaveValue(''));expect(screen.getByRole('button',{name:save})).toBeDisabled();expect(screen.queryByText(ids[0]+'.txt')).not.toBeInTheDocument();expect(p.api.updatePost).not.toHaveBeenCalled();
+});
+
+it('stages retained caption edits and commits their optimistic versions with the parent once',async()=>{
+ const p=setup();render(<CommunityPostEditor {...p}/>);const row=(await screen.findByText(ids[0]+'.txt')).closest('li')!;fireEvent.click(within(row).getByText(copy.metadata));fireEvent.change(within(row).getByLabelText(copy.caption),{target:{value:'New retained caption'}});
+ expect(p.api.updatePost).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:save}));await waitFor(()=>expect(p.api.updatePost).toHaveBeenCalledWith(post.id,expect.objectContaining({attachmentIds:ids,attachmentMetadata:[{id:ids[0],expectedMetadataVersion:0,caption:'New retained caption',alt:''}]})));expect(p.onSaved).toHaveBeenCalledOnce();
+});
+it('rejects invalid retained metadata before attempting a parent mutation',async()=>{
+ const p=setup();render(<CommunityPostEditor {...p}/>);const row=(await screen.findByText(ids[0]+'.txt')).closest('li')!;fireEvent.click(within(row).getByText(copy.metadata));fireEvent.change(within(row).getByLabelText(copy.caption),{target:{value:'x'.repeat(501)}});fireEvent.click(screen.getByRole('button',{name:save}));await screen.findByText(copy.invalid);expect(p.api.updatePost).not.toHaveBeenCalled();expect(p.media.remove).not.toHaveBeenCalled();
+});
+it('retains caption and original IDs after an optimistic parent conflict without replaying automatically',async()=>{
+ const p=setup();p.api.updatePost.mockRejectedValue(new ApiClientError('opaque',409,'ATTACHMENT_STATE_CONFLICT'));render(<CommunityPostEditor {...p}/>);const row=(await screen.findByText(ids[0]+'.txt')).closest('li')!;fireEvent.click(within(row).getByText(copy.metadata));fireEvent.change(within(row).getByLabelText(copy.caption),{target:{value:'Keep my caption'}});fireEvent.click(screen.getByRole('button',{name:save}));await screen.findByRole('alert');expect(within(row).getByLabelText(copy.caption)).toHaveValue('Keep my caption');expect(p.api.updatePost).toHaveBeenCalledOnce();expect(p.onSaved).not.toHaveBeenCalled();expect(p.media.remove).not.toHaveBeenCalled();
 });

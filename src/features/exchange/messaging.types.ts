@@ -17,6 +17,7 @@ export interface DirectConversationPage {
   nextCursor: string | null;
 }
 export interface DirectMessage {
+  hasRemovedAttachments?:boolean;
   id: string;
   conversationId: string;
   senderUserId: string;

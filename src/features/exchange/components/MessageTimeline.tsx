@@ -1,3 +1,4 @@
+import { attachmentCopy } from '../../attachments/attachment-copy';
 import { AttachmentEntry, type AttachmentApiPort } from '../../attachments';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '../../../components/ui/Button';
@@ -15,7 +16,7 @@ interface Props {
   contextQueue?: MessageContextRefresh | null;
 }
 export function MessageTimeline({ messages, actor, partner, loading, hasOlder, onLoadOlder, onAtLatestChange, contextQueue = null, accessKey = '', attachmentRemoval }: Props) {
-  const { t, formatDate } = useUiLocale();
+  const { t, formatDate, locale } = useUiLocale();
   const viewport = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLOListElement>(null);
   const anchor = useRef<{ element: HTMLElement; offset: number } | null>(null);
@@ -75,6 +76,7 @@ export function MessageTimeline({ messages, actor, partner, loading, hasOlder, o
           {message.text && <p>{message.text}</p>}
           {message.attachments?.map(attachment => <AttachmentEntry key={attachment.id} attachment={attachment} canRemove={attachmentRemoval?.enabled&&message.senderUserId===actor} removeApi={attachmentRemoval?.api} onRemoved={attachmentRemoval?.onRemoved}
             authenticated={true} allowed={Boolean(actor && accessKey)} accessKey={accessKey + ':' + message.id}/>)}
+          {message.hasRemovedAttachments&&<p role='status'>{attachmentCopy(locale).removed}</p>}
           {message.context && <MessageContextCard queue={contextQueue} messageId={message.id}/>}
           <time dateTime={message.createdAt}>{formatDate(message.createdAt, { dateStyle: 'short', timeStyle: 'short' })}</time>
         </li>)}

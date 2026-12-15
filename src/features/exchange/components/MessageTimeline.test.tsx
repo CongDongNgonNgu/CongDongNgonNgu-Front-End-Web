@@ -1,3 +1,4 @@
+import {attachmentCopy} from '../../attachments/attachment-copy';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MessageTimeline } from './MessageTimeline';
@@ -57,4 +58,9 @@ describe('timeline asynchronous content layout', () => {
     height = 400;view.rerender(<MessageTimeline {...props} messages={[message('1'), message('2')]}/>);
     expect(top).toBe(140);act(() => resize());expect(top).toBe(140);
   });
+});
+
+it('retains a generic removed-file fallback on reloaded canonical messages without old file metadata',()=>{
+ render(<MessageTimeline actor='A' partner='B' loading={false} hasOlder={false} onLoadOlder={vi.fn()} onAtLatestChange={vi.fn()} accessKey='A:room' messages={[{...message('1'),attachments:[],hasRemovedAttachments:true}]}/>);
+ expect(screen.getByText('Message 1')).toBeInTheDocument();expect(screen.getByText(attachmentCopy('vi').removed)).toBeInTheDocument();
 });

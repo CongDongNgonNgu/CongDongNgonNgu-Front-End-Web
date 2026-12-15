@@ -21,6 +21,7 @@ export interface GroupMember {
   joinedAt: string;
 }
 export interface GroupText {
+  hasRemovedAttachments?:boolean;
   attachments?: AttachmentReference[];
   sequence?: string;
   context?: MessageContextCard | null;
