@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ApiClientError } from '../../services/api-client';
 import { AuthApi, authApi } from './auth-api';
 import type { AuthUser, ProviderCapability } from './auth.types';
 
@@ -16,54 +17,74 @@ export interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+interface AuthOwner { action: number; bootstrap: Promise<void> | null }
+const retired = () => new ApiClientError('Session expired', 401, 'AUTH_SESSION_EXPIRED');
+
 export function AuthProvider({ children, api = authApi }: { children: ReactNode; api?: AuthApi }) {
-  const [status, setStatus] = useState<AuthStatus>('loading');
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [providers, setProviders] = useState<ProviderCapability[]>([]);
-  const bootstrapRef = useRef<Promise<void> | null>(null);
+  const owner = useMemo<AuthOwner>(() => ({ action: 0, bootstrap: null }), [api]);
+  const currentOwner = useRef(owner);
+  currentOwner.current = owner;
+  const [state, setState] = useState<{ owner: AuthOwner; status: AuthStatus; user: AuthUser | null }>(
+    { owner, status: 'loading', user: null });
+  const [capabilities, setCapabilities] = useState<{ owner: AuthOwner; providers: ProviderCapability[] }>({ owner, providers: [] });
 
   useEffect(() => {
-    if (!bootstrapRef.current) {
-      bootstrapRef.current = Promise.all([
+    if (!owner.bootstrap) {
+      const action = owner.action;
+      owner.bootstrap = Promise.all([
         api.bootstrap(),
         api.getProviders().catch(() => ({ providers: [] })),
-      ]).then(([nextUser, capability]) => {
-        setUser(nextUser);
-        setStatus(nextUser ? 'authenticated' : 'unauthenticated');
-        setProviders(capability.providers);
+      ]).then(([user, capability]) => {
+        if (currentOwner.current !== owner) return;
+        setCapabilities({ owner, providers: capability.providers });
+        if (owner.action === action)
+          setState({ owner, user, status: user ? 'authenticated' : 'unauthenticated' });
       });
     }
-  }, [api]);
+  }, [api, owner]);
 
   const login = useCallback(async (input: { email: string; password: string }) => {
-    const session = await api.login(input);
-    setUser(session.user);
-    setStatus('authenticated');
-    return session.user;
-  }, [api]);
-
-  const logout = useCallback(async () => {
+    if (currentOwner.current !== owner) throw retired();
+    const action = ++owner.action;
+    setState({ owner, user: null, status: 'loading' });
     try {
-      await api.logout();
-    } finally {
-      setUser(null);
-      setStatus('unauthenticated');
-    }
-  }, [api]);
-
-  const refresh = useCallback(async () => {
-    try {
-      const session = await api.refreshAccess();
-      setUser(session.user);
-      setStatus('authenticated');
+      const session = await api.login(input);
+      if (currentOwner.current !== owner || owner.action !== action) throw retired();
+      setState({ owner, user: session.user, status: 'authenticated' });
       return session.user;
     } catch (error) {
-      setUser(null);
-      setStatus('unauthenticated');
+      if (currentOwner.current === owner && owner.action === action)
+        setState({ owner, user: null, status: 'unauthenticated' });
       throw error;
     }
-  }, [api]);
+  }, [api, owner]);
 
+  const logout = useCallback(async () => {
+    if (currentOwner.current !== owner) throw retired();
+    ++owner.action;
+    // Retire private UI immediately; late completion owns no later login state.
+    setState({ owner, user: null, status: 'unauthenticated' });
+    await api.logout();
+  }, [api, owner]);
+
+  const refresh = useCallback(async () => {
+    if (currentOwner.current !== owner) throw retired();
+    const action = owner.action;
+    try {
+      const session = await api.refreshAccess();
+      if (currentOwner.current !== owner || owner.action !== action) throw retired();
+      setState({ owner, user: session.user, status: 'authenticated' });
+      return session.user;
+    } catch (error) {
+      if (currentOwner.current === owner && owner.action === action)
+        setState({ owner, user: null, status: 'unauthenticated' });
+      throw error;
+    }
+  }, [api, owner]);
+
+  const status = state.owner === owner ? state.status : 'loading';
+  const user = state.owner === owner ? state.user : null;
+  const providers = capabilities.owner === owner ? capabilities.providers : [];
   const value = useMemo(
     () => ({ api, status, user, providers, login, logout, refresh }),
     [api, status, user, providers, login, logout, refresh],
