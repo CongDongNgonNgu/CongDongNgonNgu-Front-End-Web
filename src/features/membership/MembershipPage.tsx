@@ -589,6 +589,7 @@ function safeCheckoutError(error: unknown): string {
 }
 
 function safePaymentError(error: unknown): string {
+  if (error instanceof ApiClientError && error.code === 'PAYMENT_RECONCILIATION_REQUIRED') return 'Giao dịch trước cần được đối soát. Không chuyển tiền thêm; vui lòng liên hệ hỗ trợ và cung cấp mã đơn hàng.';
   if (error instanceof ApiClientError && error.code === 'PAYMENT_PROVIDER_DISABLED') return 'Thanh toán trực tuyến hiện chưa được bật. Chưa có giao dịch nào được thực hiện.';
   if (error instanceof ApiClientError && error.code === 'PAYMENT_PROVIDER_UNAVAILABLE') return 'Cổng thanh toán tạm thời chưa sẵn sàng. Bạn có thể thử lại sau.';
   return 'Chưa thể tạo payment attempt. Không có quyền lợi nào được cấp từ thao tác này.';

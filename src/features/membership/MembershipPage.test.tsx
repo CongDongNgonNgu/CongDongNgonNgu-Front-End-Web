@@ -205,6 +205,17 @@ describe('MembershipPage', () => {
     expect(screen.queryByText('Đã thanh toán')).not.toBeInTheDocument();
   });
 
+  it('warns against paying again when reconciliation is required', async () => {
+    const api = makeApi({
+      createPaymentAttempt: vi.fn().mockRejectedValue(new ApiClientError('review', 409, 'PAYMENT_RECONCILIATION_REQUIRED')),
+    });
+    const user = userEvent.setup();
+    renderPage(api, 'authenticated', { orderId: pendingOrder.id });
+    await user.click(await screen.findByRole('button', { name: 'Tạo payment attempt' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Không chuyển tiền thêm/iu);
+    expect(screen.queryByText('Đã thanh toán')).not.toBeInTheDocument();
+  });
+
   it('uses the server payment capability and does not offer checkout while QR is disabled', async () => {
     const api = makeApi({
       getCatalog: vi.fn().mockResolvedValue({
