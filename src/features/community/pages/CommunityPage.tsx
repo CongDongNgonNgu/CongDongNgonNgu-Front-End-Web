@@ -1,3 +1,4 @@
+import { attachmentCapabilities } from '../../attachments/attachment-capabilities';
 import type { AttachmentComposerOptions } from '../../attachments';
 import { CommunitySocialNavigation } from '../components/CommunitySocialNavigation';
 import { CommunityLanguageDiscoveryCard } from '../components/CommunityLanguageDiscoveryCard';
@@ -35,7 +36,7 @@ interface CommunityPageViewProps extends CommunityPageProps {
   onAuthRequired: () => void;
 }
 
-export function CommunityPage({ api = communityApi, catalogApi = languageApi, attachments }: CommunityPageProps) {
+export function CommunityPage({ api = communityApi, catalogApi = languageApi, attachments = attachmentCapabilities }: CommunityPageProps) {
   const { status, user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();

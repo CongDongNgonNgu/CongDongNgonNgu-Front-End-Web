@@ -1,3 +1,4 @@
+import { attachmentCapabilities } from '../../attachments/attachment-capabilities';
 import type { AttachmentComposerOptions } from '../../attachments';
 import { ApiClientError } from "../../../services/api-client";
 import { MessageStreamClient } from "../../communication/message-stream.client";
@@ -45,6 +46,7 @@ export function StudyGroupPage() {
   );
   return (
     <StudyGroupPageView
+      attachments={attachmentCapabilities}
       key={auth.user?.id + ":" + groupId}
       api={api}
       streamAuth={streamAuth}
