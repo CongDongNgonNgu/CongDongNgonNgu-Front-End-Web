@@ -1,3 +1,4 @@
+import { attachmentCapabilities } from '../../attachments/attachment-capabilities';
 import { useMemo } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthProvider';
@@ -19,7 +20,7 @@ export function MessagesPage() {
   const { conversationId } = useParams<{ conversationId: string }>();
   const api = useMemo(() => new MessagingApi(auth.api), [auth.api]);
   const streamAuth = useMemo(() => ({ getAccessToken: () => auth.api.getAccessToken(), refresh: auth.refresh }), [auth.api, auth.refresh]);
-  return <MessagesPageView api={api} actor={auth.status === 'authenticated' ? auth.user?.id : undefined}
+  return <MessagesPageView attachments={attachmentCapabilities} api={api} actor={auth.status === 'authenticated' ? auth.user?.id : undefined}
     actorName={auth.status === 'authenticated' ? auth.user?.displayName : undefined} authLoading={auth.status === 'loading'} conversationId={conversationId} streamAuth={streamAuth}/>;
 }
 

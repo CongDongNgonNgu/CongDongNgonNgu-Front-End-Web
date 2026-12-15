@@ -1,3 +1,4 @@
+import { attachmentCapabilities } from '../../attachments/attachment-capabilities';
 import { AttachmentComposer } from '../../attachments';
 import { useRequestAttachments, type RequestAttachmentOptions } from '../hooks/use-request-attachments';
 import { useUiLocale } from '../../ui-locale/UiLocaleProvider';
@@ -37,7 +38,7 @@ interface CommunityQuestionRequestPageProps {
 export function CommunityQuestionRequestPage({
   api = correctionsApi,
   catalogApi = languageApi,
-  attachments,
+  attachments = attachmentCapabilities,
 }: CommunityQuestionRequestPageProps) {
   const { status, user } = useAuth();
   const location = useLocation();
