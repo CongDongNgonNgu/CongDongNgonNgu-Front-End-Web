@@ -1,4 +1,4 @@
-import type { MembershipProjectionStatus } from './membership.types';
+import type { MembershipCapabilityProjection, MembershipCatalogPlan, MembershipCheckoutOrder, MembershipProjectionStatus } from './membership.types';
 
 export function formatMembershipAmount(amountMinor: string, currency: 'VND'): string | null {
   if (!/^\d+$/u.test(amountMinor)) return null;
@@ -38,5 +38,24 @@ export function membershipStatusLabel(status: MembershipProjectionStatus): strin
     case 'CANCELLED': return 'Đã hủy';
     case 'REVOKED': return 'Đã thu hồi';
     case 'DEFAULT_FREE': return 'Free';
+  }
+}
+
+export function canRenewMembership(capabilities: MembershipCapabilityProjection | null, plan: MembershipCatalogPlan): boolean {
+  return capabilities !== null &&
+    capabilities.membership.status === 'ACTIVE' &&
+    capabilities.membership.source === 'PURCHASE' &&
+    capabilities.membership.endsAt !== null &&
+    Date.parse(capabilities.membership.endsAt) > Date.parse(capabilities.evaluatedAt) &&
+    capabilities.plan.productCode === plan.productCode &&
+    capabilities.plan.version === plan.planVersion;
+}
+
+export function membershipOrderStatusLabel(status: MembershipCheckoutOrder['status']): string {
+  switch (status) {
+    case 'PENDING_PAYMENT': return 'Chờ thanh toán';
+    case 'PAID': return 'Đã thanh toán';
+    case 'FAILED': return 'Thanh toán thất bại';
+    case 'CANCELLED': return 'Đã hủy';
   }
 }

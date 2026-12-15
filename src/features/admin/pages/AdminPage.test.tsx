@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { AuthUser } from '../../auth/auth.types';
 import type { AdminApiPort } from '../admin-api';
-import type { AdminMetrics, AdminReport, AdminUser } from '../admin.types';
+import type { AdminFinanceQuery, AdminFinanceSummary, AdminMetrics, AdminReport, AdminUser } from '../admin.types';
 import { AdminPageView } from './AdminPage';
 
 afterEach(cleanup);
@@ -87,6 +87,27 @@ describe('AdminPageView', () => {
     expect(await screen.findByText(/Reporter identity được redacted/i)).toBeInTheDocument();
     expect(screen.getByText('Repeated promotional content')).toBeInTheDocument();
     expect(screen.queryByText(/password|token|secret/i)).not.toBeInTheDocument();
+  });
+
+  it('loads recorded finance data only on explicit ADMIN request', async () => {
+    const api = createApi();
+    api.getMembershipFinance = vi.fn(async (query: AdminFinanceQuery): Promise<AdminFinanceSummary> => ({
+      scope: 'RECORDED_MEMBERSHIP_SETTLEMENTS_ONLY', currency: 'VND', timeZone: 'Asia/Ho_Chi_Minh',
+      fromInclusive: query.from, toExclusive: query.to, granularity: query.granularity,
+      totals: { settledCount: '1', settledMinor: '125000', fulfilledCount: '1', fulfilledMinor: '125000', unfulfilledCount: '0', unfulfilledMinor: '0' },
+      buckets: [], expensesMinor: null, refundsMinor: null, netRevenueMinor: null,
+    }));
+    const view = render(<MemoryRouter><AdminPageView api={api} authStatus='authenticated' user={moderator} /></MemoryRouter>);
+    await screen.findByRole('heading', { name: 'Tổng quan' });
+    expect(screen.queryByRole('heading', { name: 'Tài chính thành viên' })).not.toBeInTheDocument();
+    expect(api.getMembershipFinance).not.toHaveBeenCalled();
+    view.rerender(<MemoryRouter><AdminPageView api={api} authStatus='authenticated' user={admin} /></MemoryRouter>);
+    const panel = (await screen.findByRole('heading', { name: 'Tài chính thành viên' })).closest('section')!;
+    expect(api.getMembershipFinance).not.toHaveBeenCalled();
+    await userEvent.setup().click(within(panel).getByRole('button', { name: 'Xem báo cáo tài chính' }));
+    expect(await within(panel).findByText('Chưa có dữ liệu kế toán')).toBeInTheDocument();
+    expect(within(panel).getAllByText('125.000 ₫')).toHaveLength(2);
+    expect(api.getMembershipFinance).toHaveBeenCalledTimes(1);
   });
 
   it('shows admin-only user and audit projections only for an ADMIN', async () => {

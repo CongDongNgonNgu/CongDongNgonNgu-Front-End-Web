@@ -126,6 +126,11 @@ export interface MembershipCheckoutOrder {
   attempt: MembershipPaymentAttempt | null;
 }
 
+export interface MembershipOrderHistory {
+  items: Omit<MembershipCheckoutOrder, 'attempt'>[];
+  nextOffset: number | null;
+}
+
 export interface MembershipRequestClient {
   requestPublic<T>(path: string, init?: RequestInit): Promise<T>;
   requestProtected<T>(path: string, init?: RequestInit): Promise<T>;

@@ -82,3 +82,24 @@ export interface AdminAuditListResponse {
   items: AdminAuditEntry[];
   total: number;
 }
+
+export type AdminFinanceGranularity = 'day' | 'month' | 'year';
+export interface AdminFinanceQuery { from: string; to: string; granularity: AdminFinanceGranularity }
+export interface AdminFinanceTotals {
+  settledCount: string; settledMinor: string;
+  fulfilledCount: string; fulfilledMinor: string;
+  unfulfilledCount: string; unfulfilledMinor: string;
+}
+export interface AdminFinanceSummary {
+  scope: 'RECORDED_MEMBERSHIP_SETTLEMENTS_ONLY';
+  currency: 'VND';
+  timeZone: 'Asia/Ho_Chi_Minh';
+  fromInclusive: string;
+  toExclusive: string;
+  granularity: AdminFinanceGranularity;
+  totals: AdminFinanceTotals;
+  buckets: Array<AdminFinanceTotals & { period: string }>;
+  expensesMinor: null;
+  refundsMinor: null;
+  netRevenueMinor: null;
+}
