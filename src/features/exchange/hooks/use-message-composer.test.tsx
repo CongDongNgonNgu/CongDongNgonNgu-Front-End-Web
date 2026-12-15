@@ -145,7 +145,7 @@ describe('attachment send custody', () => {
 });
 
 it('does not clear attachment drafts for a conflicting attachment acknowledgement', async () => {
-  const send = vi.fn().mockImplementationOnce(async (_id: string, input: SendMessageInput) => ({ ...response(input), attachments: [] }))
+  const send = vi.fn().mockImplementationOnce(async (_id: string, input: SendMessageInput) => ({ ...response(input), attachments: [{ id: 'foreign', format: 'IMAGE', caption: '', alt: '' }] }))
     .mockImplementationOnce(async (_id: string, input: SendMessageInput) => response(input));
   const source = { send }, onBound = vi.fn();
   const view = renderHook(() => useMessageComposer(source, 'room', 'A', true, vi.fn(), { readyIds: ['a'], canSubmit: true, onBound }));
@@ -176,4 +176,35 @@ it('preserves a transiently disabled draft but clears it and suppresses late bin
   await act(async () => { resolve(response(send.mock.calls[0][1])); await pending; });
   expect(onBound).not.toHaveBeenCalled();
   expect(accepted).not.toHaveBeenCalled();
+});
+
+it.each([{refs:undefined},{refs:[]},{refs:[{id:'b',format:'IMAGE' as const,caption:'current',alt:''}]}])('accepts an original send retry with authoritative current projection $refs', async ({refs:currentAttachments}) => {
+  const send = vi.fn().mockRejectedValueOnce(new TypeError('ack lost'))
+    .mockImplementationOnce(async (_room: string, input: SendMessageInput) => ({ ...response(input), attachments: currentAttachments, hasRemovedAttachments: true }));
+  const source = {send}, accepted = vi.fn(), onBound = vi.fn();
+  const view = renderHook(() => useMessageComposer(source,'room','A',true,accepted,{readyIds:['a','b'],canSubmit:true,onBound}));
+  act(() => view.result.current.setDraft('hello'));
+  await act(() => view.result.current.send());await act(() => view.result.current.send());
+  expect(send.mock.calls[1][1]).toEqual(send.mock.calls[0][1]);
+  expect(send.mock.calls[0][1].attachmentIds).toEqual(['a','b']);
+  expect(accepted).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({attachments:currentAttachments,hasRemovedAttachments:true}));
+  expect(onBound).toHaveBeenCalledOnce();expect(view.result.current.draft).toBe('');
+});
+it.each([['b','a'],['a','a'],['foreign']].map(ids=>({ids})))('rejects foreign, duplicate or reordered acknowledgement refs $ids',async({ids})=>{
+  const send=vi.fn(async(_room:string,input:SendMessageInput)=>({...response(input),attachments:ids.map(id=>({id,format:'IMAGE' as const,caption:'',alt:''}))}));
+  const accepted=vi.fn(),onBound=vi.fn(),source={send};
+  const view=renderHook(()=>useMessageComposer(source,'room','A',true,accepted,{readyIds:['a','b'],canSubmit:true,onBound}));
+  act(()=>view.result.current.setDraft('hello'));await act(()=>view.result.current.send());
+  expect(accepted).not.toHaveBeenCalled();expect(onBound).not.toHaveBeenCalled();expect(view.result.current.error).toBe('failed');
+});
+it('does not accept an unexpected context as acknowledgement of a text-only send',async()=>{
+  const send=vi.fn(async(_room:string,input:SendMessageInput)=>({...response(input),context:{availability:'UNAVAILABLE' as const}}));
+  const source={send},accepted=vi.fn();const view=renderHook(()=>useMessageComposer(source,'room','A',true,accepted));
+  act(()=>view.result.current.setDraft('hello'));await act(()=>view.result.current.send());expect(accepted).not.toHaveBeenCalled();
+});
+
+it.each([{conversationId:'foreign'},{senderUserId:'foreign'},{clientMessageId:'foreign'},{text:'foreign'}])('rejects a reduced projection with foreign ACK identity $conversationId$senderUserId$clientMessageId$text',async patch=>{
+  const send=vi.fn(async(_room:string,input:SendMessageInput)=>({...response(input),attachments:[],...patch}));
+  const source={send},accepted=vi.fn(),onBound=vi.fn();const view=renderHook(()=>useMessageComposer(source,'room','A',true,accepted,{readyIds:['a'],canSubmit:true,onBound}));
+  act(()=>view.result.current.setDraft('hello'));await act(()=>view.result.current.send());expect(accepted).not.toHaveBeenCalled();expect(onBound).not.toHaveBeenCalled();
 });
