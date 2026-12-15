@@ -164,3 +164,10 @@ it('reloads an authoritative filtered page after creation instead of injecting t
   expect(result.current.items.map(item=>item.id)).toEqual(['matches']);
   expect(listPosts).toHaveBeenLastCalledWith({postType:'QUESTION',limit:20},true);
 });
+
+it('replaces a repeated parent projection so omitted or removed attachments cannot survive pagination', () => {
+  const original = { ...post('a'), attachments: [{ id: 'blob', format: 'IMAGE' as const, caption: '', alt: '' }] };
+  const current = post('a');
+  expect(mergeUniquePosts([original], [current])[0]).toEqual(current);
+  expect(mergeUniquePosts([original], [{ ...current, attachments: [] }])[0].attachments).toEqual([]);
+});

@@ -117,3 +117,13 @@ describe('owned message history and reconciliation', () => {
     expect(view.result.current.messages.map(item => item.sequence)).toEqual(['1']);
   });
 });
+
+it('replaces omitted refs on a fresh parent projection', async () => {
+  const source = api();
+  const original = { ...message('1'), attachments: [{ id: 'blob', format: 'IMAGE' as const, caption: '', alt: '' }] };
+  vi.mocked(source.history).mockResolvedValueOnce({ ...page(['1']), items: [original] });
+  const view = renderHook(() => useMessageThread(source, 'room', 'actor'));
+  await waitFor(() => expect(view.result.current.messages).toHaveLength(1));
+  await act(() => view.result.current.reconcile());
+  expect(view.result.current.messages[0].attachments).toBeUndefined();
+});

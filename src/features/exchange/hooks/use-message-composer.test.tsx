@@ -5,7 +5,7 @@ import type { DirectMessage, SendMessageInput } from '../messaging.types';
 import { useMessageComposer } from './use-message-composer';
 
 const response = (input: SendMessageInput): DirectMessage => ({ id: 'persisted', conversationId: 'room',
-  senderUserId: 'A', sequence: '9007199254740993', ...input, text: input.text ?? '', createdAt: '2026-10-10T00:00:00.000Z' });
+  senderUserId: 'A', sequence: '9007199254740993', ...input, text: input.text ?? '', attachments: input.attachmentIds?.map(id => ({ id, format: 'IMAGE', caption: '', alt: '' })), createdAt: '2026-10-10T00:00:00.000Z' });
 
 describe('owned idempotent message composer', () => {
   it('reuses the same client ID and normalized text after an ambiguous network failure', async () => {
@@ -106,4 +106,74 @@ describe('owned idempotent message composer', () => {
     expect(send.mock.calls[1][1]).toEqual(send.mock.calls[0][1]);
     expect(onAccepted).toHaveBeenCalledTimes(1);
   });
+});
+
+
+describe('attachment send custody', () => {
+  it('keeps ordered attachment IDs on exact retries and rotates identity for a reordered draft', async () => {
+    const send = vi.fn().mockRejectedValue(new Error('network'));
+    const source = { send };
+    const bound = vi.fn();
+    const view = renderHook(({ ids }) => useMessageComposer(source, 'room', 'A', true, vi.fn(),
+      { readyIds: ids, canSubmit: true, onBound: bound }), { initialProps: { ids: ['a', 'b'] } });
+    act(() => view.result.current.setDraft('hello'));
+    await act(() => view.result.current.send());
+    await act(() => view.result.current.send());
+    expect(send.mock.calls[0][1].attachmentIds).toEqual(['a', 'b']);
+    expect(send.mock.calls[1][1]).toEqual(send.mock.calls[0][1]);
+    view.rerender({ ids: ['b', 'a'] });
+    await act(() => view.result.current.send());
+    expect(send.mock.calls[2][1].clientMessageId).not.toBe(send.mock.calls[0][1].clientMessageId);
+    expect(bound).not.toHaveBeenCalled();
+  });
+  it('blocks pending uploads and attachment-only sends, then resets only after acknowledgement', async () => {
+    const send = vi.fn(async (_id: string, input: SendMessageInput) => response(input));
+    const source = { send }, bound = vi.fn();
+    const view = renderHook(({ ready }) => useMessageComposer(source, 'room', 'A', true, vi.fn(),
+      { readyIds: ['a'], canSubmit: ready, onBound: bound }), { initialProps: { ready: false } });
+    act(() => view.result.current.setDraft('hello'));
+    await act(() => view.result.current.send());
+    expect(send).not.toHaveBeenCalled();
+    view.rerender({ ready: true });
+    act(() => view.result.current.setDraft(' '));
+    await act(() => view.result.current.send());
+    expect(send).not.toHaveBeenCalled();
+    act(() => view.result.current.setDraft('hello'));
+    await act(() => view.result.current.send());
+    expect(bound).toHaveBeenCalledOnce();
+  });
+});
+
+it('does not clear attachment drafts for a conflicting attachment acknowledgement', async () => {
+  const send = vi.fn().mockImplementationOnce(async (_id: string, input: SendMessageInput) => ({ ...response(input), attachments: [] }))
+    .mockImplementationOnce(async (_id: string, input: SendMessageInput) => response(input));
+  const source = { send }, onBound = vi.fn();
+  const view = renderHook(() => useMessageComposer(source, 'room', 'A', true, vi.fn(), { readyIds: ['a'], canSubmit: true, onBound }));
+  act(() => view.result.current.setDraft('hello'));
+  await act(() => view.result.current.send());
+  expect(view.result.current.error).toBe('failed');
+  expect(onBound).not.toHaveBeenCalled();
+  await act(() => view.result.current.send());
+  expect(send.mock.calls[1][1]).toEqual(send.mock.calls[0][1]);
+  expect(onBound).toHaveBeenCalledOnce();
+});
+it('preserves a transiently disabled draft but clears it and suppresses late binding on authoritative access loss', async () => {
+  let resolve!: (message: DirectMessage) => void;
+  const send = vi.fn((_id: string, _input: SendMessageInput, _signal?: AbortSignal) => new Promise<DirectMessage>(done => { resolve = done; }));
+  const source = { send }, onBound = vi.fn(), accepted = vi.fn();
+  const view = renderHook(({ enabled, lost }) => useMessageComposer(source, 'room', 'A', enabled, accepted,
+    { readyIds: ['a'], canSubmit: true, onBound }, lost), { initialProps: { enabled: true, lost: false } });
+  act(() => view.result.current.setDraft('private'));
+  view.rerender({ enabled: false, lost: false });
+  expect(view.result.current.draft).toBe('private');
+  view.rerender({ enabled: true, lost: false });
+  let pending!: Promise<boolean>;
+  act(() => { pending = view.result.current.send(); });
+  const signal = send.mock.calls[0][2] as AbortSignal;
+  view.rerender({ enabled: false, lost: true });
+  expect(signal.aborted).toBe(true);
+  expect(view.result.current.draft).toBe('');
+  await act(async () => { resolve(response(send.mock.calls[0][1])); await pending; });
+  expect(onBound).not.toHaveBeenCalled();
+  expect(accepted).not.toHaveBeenCalled();
 });

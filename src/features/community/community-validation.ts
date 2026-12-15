@@ -69,7 +69,7 @@ export function validateCommentInput(input: { content: string }, locale: UiLocal
   return errors;
 }
 
-export function buildCreatePostPayload(input: CommunityComposerInput): CommunityCreatePostInput {
+export function buildCreatePostPayload(input: CommunityComposerInput, attachmentIds: readonly string[] = []): CommunityCreatePostInput {
   const payload: CommunityCreatePostInput = {
     postType: input.postType as CommunityPostType,
     languageCode: input.languageCode,
@@ -85,6 +85,7 @@ export function buildCreatePostPayload(input: CommunityComposerInput): Community
     payload.topic = input.topic;
   }
 
+  if (attachmentIds.length) payload.attachmentIds = [...attachmentIds];
   return payload;
 }
 
