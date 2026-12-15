@@ -1,3 +1,5 @@
+import { AttachmentComposer } from '../../attachments';
+import { useRequestAttachments, type RequestAttachmentOptions } from '../hooks/use-request-attachments';
 import { useUiLocale } from '../../ui-locale/UiLocaleProvider';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -29,13 +31,15 @@ import styles from './CommunityRequestPage.module.css';
 interface CommunityQuestionRequestPageProps {
   api?: CommunityRequestApi;
   catalogApi?: CommunityLanguageCatalogApi;
+  attachments?: RequestAttachmentOptions;
 }
 
 export function CommunityQuestionRequestPage({
   api = correctionsApi,
   catalogApi = languageApi,
+  attachments,
 }: CommunityQuestionRequestPageProps) {
-  const { status } = useAuth();
+  const { status, user } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -47,17 +51,19 @@ export function CommunityQuestionRequestPage({
 
   if (status === 'loading') return <RequestAccessLoadingState />;
   if (status !== 'authenticated') return <RequestRedirectingState />;
-  return <CommunityQuestionRequestPageView api={api} catalogApi={catalogApi} />;
+  return <CommunityQuestionRequestPageView key={user?.id ?? ''} api={api} catalogApi={catalogApi} actorKey={user?.id ?? null} attachments={attachments} />;
 }
 
 export interface CommunityQuestionRequestPageViewProps {
   api: CommunityRequestApi;
   catalogApi: CommunityLanguageCatalogApi;
+  actorKey?: string | null;
+  attachments?: RequestAttachmentOptions;
 }
 
 export function CommunityQuestionRequestPageView({
   api,
-  catalogApi,
+  catalogApi, actorKey = null, attachments,
 }: CommunityQuestionRequestPageViewProps) {
   const { t, locale, formatNumber } = useUiLocale();
   const navigate = useNavigate();
@@ -74,6 +80,9 @@ export function CommunityQuestionRequestPageView({
   const [errors, setErrors] = useState<QuestionValidationErrors>({});
   const [submitError, setSubmitError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const attachmentState = useRequestAttachments({ api, actorKey, attachments, postType: 'QUESTION', languageCode: input.languageCode, visibility: input.visibility, languages });
+  const attachmentComposer = attachmentState.composer;
+  useEffect(() => { setIsSubmitting(false); setSubmitError(''); }, [attachmentState.ownerKey]);
 
   const loadLanguages = useCallback(async () => {
     setLanguagesLoading(true);
@@ -109,21 +118,25 @@ export function CommunityQuestionRequestPageView({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (isSubmitting) return;
+    if (isSubmitting || !attachmentComposer.canSubmit) return;
     const nextErrors = validateQuestionInput(input, locale);
     setErrors(nextErrors);
     setSubmitError('');
     if (Object.keys(nextErrors).length > 0) return;
 
+    const isCurrent = attachmentState.capture();
     setIsSubmitting(true);
     try {
-      const post = await api.createQuestion(buildQuestionPayload(input));
+      const post = await api.createQuestion(buildQuestionPayload(input, attachmentComposer.readyIds));
+      if (!isCurrent()) return;
       if (!post?.id) throw new Error('QUESTION_POST_ID_MISSING');
+      attachmentComposer.reset();
       navigate('/community/posts/' + encodeURIComponent(post.id));
     } catch (error) {
+      if (!isCurrent()) return;
       setSubmitError(communityRequestErrorMessage(error, 'question', locale));
     } finally {
-      setIsSubmitting(false);
+      if (isCurrent()) setIsSubmitting(false);
     }
   }
 
@@ -161,6 +174,7 @@ export function CommunityQuestionRequestPageView({
         <h2 id='community-request-form-heading' className={styles.visuallyHidden}>{t("community.posts.your.question")}</h2>
 
         <form className={styles.form} onSubmit={submit} noValidate>
+          <fieldset className={styles.submissionFields} disabled={isSubmitting}>
           {languagesError ? <CatalogError onRetry={() => void loadLanguages()} /> : null}
 
           <TargetLanguageSelect
@@ -201,6 +215,7 @@ export function CommunityQuestionRequestPageView({
             onChange={(field, value) => update(field, value)}
           />
 
+          <AttachmentComposer composer={attachmentComposer} disabled={isSubmitting} />
           {submitError ? <p className={styles.submitError} role='alert'>{submitError}</p> : null}
           <p className={styles.submitStatus} aria-live='polite' aria-atomic='true'>
             {isSubmitting ? t("community.posts.sending.your.question") : ''}
@@ -211,9 +226,10 @@ export function CommunityQuestionRequestPageView({
               {t("community.posts.clear.questions.with.real.context.help.the.community")}</span>
             <div className={styles.actionButtons}>
               <Link className={styles.cancelLink} to='/community'>{t("community.posts.cancel")}</Link>
-              <Button type='submit' loading={isSubmitting}>{t("community.posts.post.question")}</Button>
+              <Button type='submit' loading={isSubmitting} disabled={!attachmentComposer.canSubmit}>{t("community.posts.post.question")}</Button>
             </div>
           </div>
+          </fieldset>
         </form>
       </div>
     </CommunityRequestPageLayout>
