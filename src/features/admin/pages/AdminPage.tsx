@@ -15,6 +15,7 @@ import type {
   AdminUser,
 } from '../admin.types';
 import { useAdminWorkspace } from '../useAdminWorkspace';
+import { MembershipFinancePanel } from './MembershipFinancePanel';
 import styles from './AdminPage.module.css';
 
 type AdminView = 'overview' | 'reports' | 'users' | 'audit' | 'domains';
@@ -56,7 +57,7 @@ export function AdminPageView({ api, authStatus, user }: AdminPageViewProps) {
     return <Navigate to='/login' replace state={{ from: `${location.pathname}${location.search}` }} />;
   }
   if (!isAdminOperator(user)) return <AdminAccessDenied />;
-  return <AdminWorkspace api={api} user={user!} />;
+  return <AdminWorkspace key={user!.id + ':' + user!.roles.join(',')} api={api} user={user!} />;
 }
 
 export function isAdminOperator(user: AuthUser | null): boolean {
@@ -143,6 +144,7 @@ function AdminWorkspace({ api, user }: { api: AdminApiPort; user: AuthUser }) {
           ) : (
             <>
               {activeView === 'overview' && <OverviewView metrics={workspace.metrics} reports={workspace.reports?.items ?? []} selectedReport={workspace.selectedReport} selectedReportNotes={workspace.selectedReportNotes} onOpenReport={workspace.openReport} isSelectingReport={workspace.isSelectingReport} onSelectView={selectView} isAdmin={isAdmin} />}
+              {activeView === 'overview' && isAdmin && api.getMembershipFinance && <MembershipFinancePanel api={api} />}
               {activeView === 'reports' && <ReportsView reports={workspace.reports?.items ?? []} selectedReport={workspace.selectedReport} selectedReportNotes={workspace.selectedReportNotes} onOpenReport={workspace.openReport} isSelectingReport={workspace.isSelectingReport} />}
               {activeView === 'users' && <UsersView users={workspace.users?.items ?? []} total={workspace.users?.total ?? 0} />}
               {activeView === 'audit' && <AuditView entries={workspace.audit?.items ?? []} total={workspace.audit?.total ?? 0} />}

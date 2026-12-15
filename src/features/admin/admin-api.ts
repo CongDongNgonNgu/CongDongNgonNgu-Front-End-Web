@@ -1,6 +1,8 @@
 import type { AuthApi } from '../auth/auth-api';
 import type {
   AdminAuditEntry,
+  AdminFinanceQuery,
+  AdminFinanceSummary,
   AdminAuditListResponse,
   AdminMetrics,
   AdminReport,
@@ -43,6 +45,7 @@ export interface AdminAuditQuery {
 }
 
 export interface AdminApiPort {
+  getMembershipFinance?(query: AdminFinanceQuery): Promise<AdminFinanceSummary>;
   getMetrics(): Promise<AdminMetrics>;
   listReports(query?: AdminReportsQuery): Promise<AdminReportListResponse>;
   getReport(reportId: string): Promise<AdminReport>;
@@ -53,6 +56,12 @@ export interface AdminApiPort {
 
 export class AdminApi implements AdminApiPort {
   constructor(private readonly auth: AdminAuthTransport | AuthApi) {}
+
+  getMembershipFinance(query: AdminFinanceQuery): Promise<AdminFinanceSummary> {
+    return this.auth.requestProtected<AdminFinanceSummary>(withQuery('/admin/finance/membership/summary', {
+      from: query.from, to: query.to, granularity: query.granularity,
+    }));
+  }
 
   getMetrics(): Promise<AdminMetrics> {
     return this.auth.requestProtected<AdminMetrics>('/admin/metrics');
