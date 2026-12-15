@@ -9,6 +9,8 @@ export interface AttachmentComposerOptions {
   allowedFormats?: readonly AttachmentFormat[];
   /** Change when an access generation/session changes without changing the actor or scope ID. */
   contextKey?: string;
+  /** Current retained parent files count toward the same client-side limits. */
+  retainedFiles?: readonly { format: AttachmentFormat; bytes: number }[];
 }
 function errorKind(error: unknown): AttachmentError {
   if (error instanceof ApiClientError) {
@@ -117,7 +119,7 @@ export function useAttachmentComposer(options: AttachmentComposerOptions) {
   const addFiles = (files:readonly File[]) => {
     if (!available||!sameContext()) return;let next = [...entries.current];setError(null);
     for (const file of files) {
-      const validation = validateAttachmentFile(file,next,formats);
+      const validation = validateAttachmentFile(file,[...(options.retainedFiles ?? []).map(item => ({format:item.format,file:{size:item.bytes}})),...next],formats);
       if ('error' in validation) { setError(validation.error);continue; }
       let previewUrl:string|undefined;
       if (validation.format !== 'TEXT') { try { previewUrl = URL.createObjectURL(file); } catch { /* A local preview is optional. */ } }

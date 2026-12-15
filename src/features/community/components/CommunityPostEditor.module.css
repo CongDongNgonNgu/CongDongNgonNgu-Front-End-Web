@@ -1,0 +1,6 @@
+.editor { display: grid; gap: var(--space-3, .75rem); min-width: 0; }
+.editor textarea { width: 100%; box-sizing: border-box; font: inherit; }
+.actions { display: flex; flex-wrap: wrap; gap: var(--space-2, .5rem); }
+.retained { display: grid; gap: .5rem; padding: .75rem; border: 1px solid var(--color-border); border-radius: var(--radius-md, .5rem); min-width: 0; }
+.filename { overflow-wrap: anywhere; }
+.actions button { min-height: 44px; }
