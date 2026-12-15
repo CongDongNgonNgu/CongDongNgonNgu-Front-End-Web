@@ -86,3 +86,47 @@ it('counts retained files and their video/byte budgets before initiating another
   rerender({retainedFiles:[{format:'VIDEO',bytes:100}]});act(()=>result.current.addFiles([new File(['x'],'second.mp4',{type:'video/mp4'})]));expect(result.current.error).toBe('video-count');expect(port.initiate).not.toHaveBeenCalled();
   rerender({retainedFiles:[{format:'IMAGE',bytes:16*1048576}]});act(()=>result.current.addFiles([file()]));expect(result.current.error).toBe('total-size');expect(port.initiate).not.toHaveBeenCalled();
 });
+
+it.each([['saved',1],['concurrent value',2]] as const)('reconciles metadata failure to authoritative %s without repeating the patch or upload',async(caption,metadataVersion)=>{
+  const port=api();port.updateMetadata=vi.fn().mockRejectedValue(new TypeError('ack lost'));
+  vi.mocked(port.status).mockResolvedValue({...draft('READY'),caption,alt:'latest',metadataVersion});
+  const {result}=renderHook(()=>useAttachmentComposer({api:port,actorKey:'u1',scope,enabled:true}));
+  act(()=>result.current.addFiles([file()]));await waitFor(()=>expect(result.current.canSubmit).toBe(true));
+  const before={...result.current.items[0]};
+  await act(()=>result.current.saveMetadata(before.key,{caption:'saved',alt:'latest'}));
+  expect(result.current.items[0].phase).toBe('error');expect(result.current.canSubmit).toBe(false);
+  act(()=>result.current.retry(before.key));await waitFor(()=>expect(result.current.canSubmit).toBe(true));
+  expect(result.current.items[0]).toMatchObject({attachmentId:before.attachmentId,clientUploadId:before.clientUploadId,caption,alt:'latest',metadataVersion});
+  expect(port.status).toHaveBeenCalledOnce();expect(port.updateMetadata).toHaveBeenCalledOnce();
+  expect(port.initiate).toHaveBeenCalledOnce();expect(port.upload).toHaveBeenCalledOnce();expect(port.finalize).toHaveBeenCalledOnce();
+});
+it('keeps metadata reconciliation status-only when a response unexpectedly regresses from READY',async()=>{
+  const port=api();port.updateMetadata=vi.fn().mockRejectedValue(new Error('network'));vi.mocked(port.status).mockResolvedValue(draft('TEMPORARY'));
+  const {result}=renderHook(()=>useAttachmentComposer({api:port,actorKey:'u1',scope,enabled:true}));act(()=>result.current.addFiles([file()]));await waitFor(()=>expect(result.current.canSubmit).toBe(true));
+  const key=result.current.items[0].key;await act(()=>result.current.saveMetadata(key,{caption:'wanted',alt:''}));
+  act(()=>result.current.retry(key));await waitFor(()=>expect(port.status).toHaveBeenCalledOnce());
+  await waitFor(()=>expect(result.current.items[0].phase).toBe('error'));
+  expect(result.current.canSubmit).toBe(false);expect(port.upload).toHaveBeenCalledOnce();expect(port.finalize).toHaveBeenCalledOnce();expect(port.updateMetadata).toHaveBeenCalledOnce();
+});
+
+it.each(['account','cancel','unmount'] as const)('fences a pending metadata status recovery on %s',async transition=>{
+  const port=api();let finish!:(value:AttachmentDraft)=>void;
+  port.updateMetadata=vi.fn().mockRejectedValue(new Error('ack lost'));vi.mocked(port.status).mockImplementation(()=>new Promise(resolve=>{finish=resolve;}));
+  const view=renderHook(({actor})=>useAttachmentComposer({api:port,actorKey:actor,scope,enabled:true}),{initialProps:{actor:'u1'}});
+  act(()=>view.result.current.addFiles([file()]));await waitFor(()=>expect(view.result.current.canSubmit).toBe(true));
+  const key=view.result.current.items[0].key;await act(()=>view.result.current.saveMetadata(key,{caption:'wanted',alt:''}));
+  act(()=>view.result.current.retry(key));await waitFor(()=>expect(port.status).toHaveBeenCalledOnce());const signal=vi.mocked(port.status).mock.calls[0][1];
+  if(transition==='account')view.rerender({actor:'u2'});else if(transition==='cancel')act(()=>view.result.current.cancel(key));else view.unmount();
+  expect(signal.aborted).toBe(true);
+  await act(async()=>finish({...draft('READY'),caption:'late-private',metadataVersion:1}));
+  expect(view.result.current.items.every(item=>item.caption!=='late-private')).toBe(true);
+  if(transition==='account')expect(view.result.current.items).toEqual([]);
+  if(transition==='cancel')expect(view.result.current.items[0].phase).toBe('cancelled');
+  expect(port.updateMetadata).toHaveBeenCalledOnce();expect(port.upload).toHaveBeenCalledOnce();
+});
+it('clears metadata recovery on fresh authorization denial without retrying a write',async()=>{
+  const port=api();port.updateMetadata=vi.fn().mockRejectedValue(new Error('ack lost'));vi.mocked(port.status).mockRejectedValue(new ApiClientError('denied',403,'UNAVAILABLE'));
+  const {result}=renderHook(()=>useAttachmentComposer({api:port,actorKey:'u1',scope,enabled:true}));act(()=>result.current.addFiles([file()]));await waitFor(()=>expect(result.current.canSubmit).toBe(true));
+  const key=result.current.items[0].key;await act(()=>result.current.saveMetadata(key,{caption:'wanted',alt:''}));act(()=>result.current.retry(key));
+  await waitFor(()=>expect(result.current.error).toBe('auth'));expect(result.current.items).toEqual([]);expect(result.current.readyIds).toEqual([]);expect(port.updateMetadata).toHaveBeenCalledOnce();
+});

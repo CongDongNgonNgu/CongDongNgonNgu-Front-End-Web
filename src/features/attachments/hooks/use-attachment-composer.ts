@@ -39,12 +39,14 @@ export function useAttachmentComposer(options: AttachmentComposerOptions) {
   const sameContext=()=>latestIdentity.current===identity&&latestApi.current===api&&context.current===identity&&contextApi.current===api;
   const active = useRef<{key:string;controller:AbortController}>(), denied = useRef(false);
   const retirement = useRef(new Set<AbortController>());
+  const metadataRecovery = useRef(new Set<string>());
   const publish = (next:ComposerAttachment[]) => { entries.current = next; setItems(next); };
   const update = (key:string,patch:Partial<ComposerAttachment>) => publish(entries.current.map(item => item.key === key ? {...item,...patch} : item));
   const release = (item:ComposerAttachment) => { if (item.previewUrl) URL.revokeObjectURL(item.previewUrl); };
   const dispose = (render:boolean) => {
     generation.current++; active.current?.controller.abort();active.current = undefined;
     for (const controller of retirement.current) controller.abort();retirement.current.clear();
+    metadataRecovery.current.clear();
     entries.current.forEach(release);entries.current = [];if (render) setItems([]);
   };
   useEffect(() => {
@@ -58,6 +60,7 @@ export function useAttachmentComposer(options: AttachmentComposerOptions) {
     if (active.current || !enabled || !actorKey || denied.current || context.current !== identity) return;
     const item = entries.current.find(entry => entry.phase === 'queued');if (!item) return;
     const controller = new AbortController(),epoch = generation.current;
+    const metadataOnly = metadataRecovery.current.has(item.key);
     let remoteId=item.attachmentId;
     active.current = {key:item.key,controller};
     const current = () => sameContext() && generation.current === epoch && !controller.signal.aborted && entries.current.some(entry => entry.key === item.key);
@@ -75,8 +78,11 @@ export function useAttachmentComposer(options: AttachmentComposerOptions) {
         const draft = item.attachmentId ? await api.status(item.attachmentId,controller.signal) : await api.initiate({
           clientUploadId:item.clientUploadId,scope,filename:item.file.name.normalize('NFC').trim(),mime:item.file.type,bytes:item.file.size,
         },controller.signal);
+        // A failed metadata acknowledgement can only reconcile the same READY draft.
+        if (metadataOnly && (draft.state !== 'READY' || draft.format !== item.format || draft.expectedBytes !== item.file.size || !Number.isSafeInteger(draft.metadataVersion) || draft.metadataVersion < (item.metadataVersion ?? 0)))
+          throw new ApiClientError('Invalid metadata status',409,'ATTACHMENT_STATE_CONFLICT');
         if (!accept(draft)) return;
-        if (draft.state === 'READY') { update(item.key,{phase:'ready',error:undefined});return; }
+        if (draft.state === 'READY') { metadataRecovery.current.delete(item.key);update(item.key,{phase:'ready',error:undefined});return; }
         if (draft.state === 'TEMPORARY' || draft.state === 'UPLOADING') {
           update(item.key,{phase:'uploading',transferredBytes:0,error:undefined});
           const uploaded = await api.upload(draft.id,item.file,controller.signal,bytes => {
@@ -141,6 +147,7 @@ export function useAttachmentComposer(options: AttachmentComposerOptions) {
     if(!sameContext())return;
     const item = entries.current.find(entry => entry.key === key);if (!item) return;
     if (active.current?.key === key) active.current.controller.abort();
+    metadataRecovery.current.delete(key);
     release(item);publish(entries.current.filter(entry => entry.key !== key));
     if (!item.attachmentId || !available) return;
     const controller = new AbortController(),epoch = generation.current;retirement.current.add(controller);
@@ -171,7 +178,7 @@ export function useAttachmentComposer(options: AttachmentComposerOptions) {
     }catch(problem){
       if(current()){
         if(errorKind(problem)==='auth'){denied.current=true;dispose(true);setError('auth');}
-        else update(key,{error:errorKind(problem)});
+        else { metadataRecovery.current.add(key);update(key,{phase:'error',error:errorKind(problem)}); }
       }
     }finally{retirement.current.delete(controller);if(current())update(key,{savingMetadata:false});}
   };

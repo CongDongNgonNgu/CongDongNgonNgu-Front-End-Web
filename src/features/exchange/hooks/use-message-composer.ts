@@ -51,9 +51,12 @@ export function useMessageComposer(api: SendApi, id: string, actor: string | und
         try {
           const message = await api.send(id, submitted, abort.signal);
           if (!active()) return false;
-          // A successful transport response must still match this exact attempt.
-          if (message.senderUserId !== actor || message.clientMessageId !== submitted.clientMessageId || message.text !== text ||
-            JSON.stringify((message.attachments ?? []).map(item => item.id)) !== JSON.stringify(submitted.attachmentIds ?? []))
+          // The request fingerprint is immutable; an ACK projects only files still available now.
+          const originalIds = submitted.attachmentIds ?? [];
+          const positions = (message.attachments ?? []).map(item => originalIds.indexOf(item.id));
+          const currentRefs = positions.every((position,index) => position >= 0 && (index === 0 || position > positions[index-1]));
+          if (message.conversationId !== id || message.senderUserId !== actor || message.clientMessageId !== submitted.clientMessageId || message.text !== text ||
+            message.context != null || !currentRefs)
             throw new Error('Conflicting send acknowledgement');
           mergeMessages(id, [], [message]);
           callbacks.current.onAccepted(message);
