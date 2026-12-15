@@ -1,3 +1,4 @@
+import { attachmentCopy } from '../../attachments/attachment-copy';
 import { AttachmentComposer, AttachmentEntry, useAttachmentComposer, type AttachmentComposerOptions } from '../../attachments';
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { Avatar } from "../../../components/ui/Surface";
@@ -35,7 +36,7 @@ export function GroupTextPanel({
   onAction: (action: "hide" | "report", id: string) => void;
   contextQueue?: MessageContextRefresh | null;
 }) {
-  const { t, formatDate } = useUiLocale();
+  const { t, formatDate, locale } = useUiLocale();
   const attachmentComposer = useAttachmentComposer({ ...attachments, actorKey: actorKey ?? null,
     scope: { kind: 'STUDY_GROUP', groupId: groupId ?? '' }, contextKey,
     enabled: Boolean(attachments?.enabled && actorKey && groupId) });
@@ -114,6 +115,7 @@ export function GroupTextPanel({
             {text.attachments?.map(attachment => <AttachmentEntry key={attachment.id} attachment={attachment} canRemove={Boolean(attachments?.enabled&&!text.hidden&&actorKey===text.author.userId)} removeApi={attachments?.api} onRemoved={onAttachmentRemoved}
               authenticated={true} allowed={Boolean(actorKey && groupId)}
               accessKey={JSON.stringify([actorKey,groupId,contextKey,text.id,text.hidden,role])}/>)}
+          {text.hasRemovedAttachments&&<p role='status'>{attachmentCopy(locale).removed}</p>}
             {text.context ? (
               <MessageContextCard
                 queue={contextQueue ?? null}

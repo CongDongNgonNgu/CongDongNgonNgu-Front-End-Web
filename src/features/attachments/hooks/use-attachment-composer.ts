@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiClientError } from '../../../services/api-client';
 import { attachmentApi } from '../attachment.api';
-import { allowedAttachmentFormats, validateAttachmentFile } from '../attachment-validation';
+import { allowedAttachmentFormats, validateAttachmentFile, attachmentMetadataIsValid } from '../attachment-validation';
 import type { AttachmentApiPort, AttachmentDraft, AttachmentError, AttachmentFormat, AttachmentScope, ComposerAttachment } from '../attachment.types';
 
 export interface AttachmentComposerOptions {
@@ -160,8 +160,7 @@ export function useAttachmentComposer(options: AttachmentComposerOptions) {
     if(!available||!sameContext()||!api.updateMetadata)return;
     const item=entries.current.find(entry=>entry.key===key);
     if(!item?.attachmentId||item.phase!=='ready'||item.savingMetadata||item.metadataVersion===undefined)return;
-    const forbidden=/[\p{Cc}\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\uD800-\uDFFF]/u;
-    if(forbidden.test(input.caption)||forbidden.test(input.alt)||Array.from(input.caption.normalize('NFC').trim()).length>500||Array.from(input.alt.normalize('NFC').trim()).length>300){update(key,{error:'invalid'});return;}
+    if(!attachmentMetadataIsValid(input)){update(key,{error:'invalid'});return;}
     const controller=new AbortController(),epoch=generation.current;retirement.current.add(controller);
     const current=()=>sameContext()&&epoch===generation.current&&!controller.signal.aborted&&entries.current.some(entry=>entry.key===key);
     update(key,{savingMetadata:true,error:undefined});

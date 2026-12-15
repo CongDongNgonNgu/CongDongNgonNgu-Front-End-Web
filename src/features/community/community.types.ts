@@ -83,6 +83,7 @@ export interface CommunityCreatePostInput {
 }
 
 export interface CommunityPostUpdateInput {
+  attachmentMetadata?:{id:string;expectedMetadataVersion:number;caption:string;alt:string}[];
   attachmentIds?: string[];
   postType?: CommunityPostType;
   languageCode?: string;

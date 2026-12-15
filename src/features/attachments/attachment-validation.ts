@@ -22,3 +22,8 @@ export function validateAttachmentFile(file: File, existing: readonly { file: Pi
   if (existing.reduce((sum, item) => sum + item.file.size, file.size) > ATTACHMENT_LIMITS.totalBytes) return { error: 'total-size' };
   return { format };
 }
+
+export function attachmentMetadataIsValid(input:{caption:string;alt:string}):boolean {
+ const forbidden=/[\p{Cc}\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\uD800-\uDFFF]/u;
+ return !forbidden.test(input.caption)&&!forbidden.test(input.alt)&&Array.from(input.caption.normalize('NFC').trim()).length<=500&&Array.from(input.alt.normalize('NFC').trim()).length<=300;
+}

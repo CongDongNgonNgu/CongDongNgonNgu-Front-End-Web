@@ -1,3 +1,5 @@
+import { AttachmentMetadataFields } from '../../attachments/components/AttachmentMetadataFields';
+import { attachmentMetadataIsValid } from '../../attachments/attachment-validation';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../../components/ui/Button';
 import { ApiClientError } from '../../../services/api-client';
@@ -26,13 +28,14 @@ export function CommunityPostEditor({post,actorId,api,attachments,catalogApi=lan
   const owner=useRef({identity,api,media,catalogApi});
   if(owner.current.identity!==identity||owner.current.api!==api||owner.current.media!==media||owner.current.catalogApi!==catalogApi)owner.current={identity,api,media,catalogApi};
   const alive=useRef(true);useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
+  const [metadataEdits,setMetadataEdits]=useState<Record<string,{caption:string;alt:string}>>({});
   const [content,setContent]=useState(post.content),[retained,setRetained]=useState<AttachmentDraft[]>([]),[languageId,setLanguageId]=useState('');
   const [order,setOrder]=useState<string[]>((post.attachments??[]).map(file=>'b:'+file.id));
   const [loading,setLoading]=useState(enabled),[denied,setDenied]=useState(false),[loadError,setLoadError]=useState(false),[reload,setReload]=useState(0);
   const [saving,setSaving]=useState(false),[error,setError]=useState<string|null>(null);
   const loadedOwner=useRef<typeof owner.current>();
   useEffect(()=>{
-    const captured=owner.current,controller=new AbortController();loadedOwner.current=undefined;setRetained([]);setLanguageId('');setDenied(false);setLoadError(false);setLoading(enabled);
+    const captured=owner.current,controller=new AbortController();loadedOwner.current=undefined;setMetadataEdits({});setRetained([]);setLanguageId('');setDenied(false);setLoadError(false);setLoading(enabled);
     if(!enabled)return()=>controller.abort();
     const current=()=>alive.current&&owner.current===captured&&!controller.signal.aborted;
     void Promise.all([catalogApi.listLanguages(),Promise.all((post.attachments??[]).map(file=>media.status(file.id,controller.signal)))]).then(([languages,files])=>{
@@ -40,7 +43,7 @@ export function CommunityPostEditor({post,actorId,api,attachments,catalogApi=lan
       const language=languages.find(item=>item.active&&item.code===post.targetLanguage.code);
       if(!language?.id||files.some((file,index)=>file.id!==post.attachments?.[index].id||file.state!=='READY'||!Number.isSafeInteger(file.expectedBytes)||file.expectedBytes<1))throw new Error('Unavailable edit attachments');
       setLanguageId(language.id);setRetained(files);setOrder(files.map(file=>'b:'+file.id));loadedOwner.current=captured;
-    }).catch(problem=>{if(current()){setRetained([]);setLoadError(true);if(problem instanceof ApiClientError&&[401,403,404].includes(problem.status)){setDenied(true);setContent('');}}}).finally(()=>{if(current())setLoading(false);});
+    }).catch(problem=>{if(current()){setRetained([]);setLoadError(true);if(problem instanceof ApiClientError&&[401,403,404].includes(problem.status)){setDenied(true);setMetadataEdits({});setContent('');}}}).finally(()=>{if(current())setLoading(false);});
     return()=>controller.abort();
   // The complete scalar and port identities fence metadata and draft ownership.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -49,7 +52,7 @@ export function CommunityPostEditor({post,actorId,api,attachments,catalogApi=lan
   const ready=enabled&&!loading&&!loadError&&!denied&&loadedOwner.current===owner.current;
   const composer=useAttachmentComposer({...attachments,actorKey:permitted?actorId:null,scope:{kind:'COMMUNITY',postType:post.postType,languageId,visibility:post.visibility},enabled:ready,contextKey:identity,retainedFiles:retained.map(file=>({format:file.format,bytes:file.expectedBytes}))});
   const deniedNow=denied||composer.error==='auth';
-  useEffect(()=>{if(composer.error==='auth'){setDenied(true);setContent('');setRetained([]);setLanguageId('');}},[composer.error]);
+  useEffect(()=>{if(composer.error==='auth'){setDenied(true);setMetadataEdits({});setContent('');setRetained([]);setLanguageId('');}},[composer.error]);
   const keys=[...retained.map(file=>'b:'+file.id),...composer.items.map(file=>'n:'+file.key)];
   const displayed=[...order.filter(key=>keys.includes(key)),...keys.filter(key=>!order.includes(key))];
   const visibleKey=displayed.join(',');
@@ -62,11 +65,13 @@ export function CommunityPostEditor({post,actorId,api,attachments,catalogApi=lan
     const captured=owner.current,current=()=>alive.current&&owner.current===captured;
     const ids=displayed.map(key=>key.startsWith('b:')?key.slice(2):composer.items.find(item=>item.key===key.slice(2))?.attachmentId);
     if(enabled&&(ids.some(id=>!id)||ids.length>4||new Set(ids).size!==ids.length))return;
+    const metadata=retained.filter(file=>metadataEdits[file.id]).map(file=>({id:file.id,expectedMetadataVersion:file.metadataVersion,...metadataEdits[file.id]}));
+    if(metadata.some(patch=>!attachmentMetadataIsValid(patch))){setError(copy.invalid);return;}
     setSaving(true);setError(null);
     try{
-      const result=await api.updatePost(post.id,{postType:post.postType,languageCode:post.targetLanguage.code,content:content.trim(),cefrLevel:post.cefrLevel,topic:post.topic,visibility:post.visibility,...enabled?{attachmentIds:ids as string[]}: {}});
+      const result=await api.updatePost(post.id,{postType:post.postType,languageCode:post.targetLanguage.code,content:content.trim(),cefrLevel:post.cefrLevel,topic:post.topic,visibility:post.visibility,...enabled?{attachmentIds:ids as string[],...(metadata.length?{attachmentMetadata:metadata}: {})}: {}});
       if(current()){composer.reset();onSaved(result);}
-    }catch(problem){if(current()){setError(t('community.detail.could.not.update.the.post'));if(problem instanceof ApiClientError&&[401,403,404].includes(problem.status)){setDenied(true);setContent('');setRetained([]);composer.reset();}}}
+    }catch(problem){if(current()){setError(t('community.detail.could.not.update.the.post'));if(problem instanceof ApiClientError&&[401,403,404].includes(problem.status)){setDenied(true);setMetadataEdits({});setContent('');setRetained([]);composer.reset();}}}
     finally{if(current())setSaving(false);}
   };
   if(!permitted)return null;
@@ -81,7 +86,7 @@ export function CommunityPostEditor({post,actorId,api,attachments,catalogApi=lan
         {displayed.map((key,index)=>{
           if(key.startsWith('n:')){const item=composer.items.find(file=>file.key===key.slice(2))!;return <AttachmentItem key={key} item={item} index={index} count={displayed.length} copy={copy} disabled={saving} controller={{...composer,move:(id,direction)=>move('n:'+id,direction)}} onRemove={()=>remove(key)}/>;}
           const file=retained.find(item=>item.id===key.slice(2))!;
-          return <li key={key} className={styles.retained}><AttachmentPreview attachment={{id:file.id,format:file.format,caption:file.caption,alt:file.alt}} authenticated allowed={ready} accessKey={identity}/><span className={styles.filename}>{file.filename}</span><div className={styles.actions}>
+          return <li key={key} className={styles.retained}><AttachmentPreview attachment={{id:file.id,format:file.format,caption:file.caption,alt:file.alt}} authenticated allowed={ready} accessKey={identity}/><span className={styles.filename}>{file.filename}</span><details><summary>{copy.metadata}</summary><AttachmentMetadataFields format={file.format} caption={metadataEdits[file.id]?.caption??file.caption} alt={metadataEdits[file.id]?.alt??file.alt} copy={copy} disabled={saving} onChange={value=>setMetadataEdits(current=>({...current,[file.id]:value}))}/></details><div className={styles.actions}>
             <Button variant='quiet' disabled={saving||index===0} onClick={()=>move(key,-1)} aria-label={copy.up+': '+file.filename}>{copy.up}</Button>
             <Button variant='quiet' disabled={saving||index===displayed.length-1} onClick={()=>move(key,1)} aria-label={copy.down+': '+file.filename}>{copy.down}</Button>
             <Button variant='quiet' data-remove disabled={saving} onClick={()=>remove(key)} aria-label={copy.remove+': '+file.filename}>{copy.remove}</Button>
