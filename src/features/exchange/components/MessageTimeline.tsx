@@ -1,4 +1,4 @@
-import { AttachmentPreview } from '../../attachments';
+import { AttachmentEntry, type AttachmentApiPort } from '../../attachments';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '../../../components/ui/Button';
 import { useUiLocale } from '../../ui-locale/UiLocaleProvider';
@@ -11,9 +11,10 @@ interface Props {
   messages: DirectMessage[]; actor: string; partner: string; loading: boolean; hasOlder: boolean;
   onLoadOlder: () => Promise<void>; onAtLatestChange: (value: boolean) => void;
   accessKey?: string;
+  attachmentRemoval?: {enabled:boolean;api?:Pick<AttachmentApiPort,'remove'>;onRemoved:()=>void|Promise<void>};
   contextQueue?: MessageContextRefresh | null;
 }
-export function MessageTimeline({ messages, actor, partner, loading, hasOlder, onLoadOlder, onAtLatestChange, contextQueue = null, accessKey = '' }: Props) {
+export function MessageTimeline({ messages, actor, partner, loading, hasOlder, onLoadOlder, onAtLatestChange, contextQueue = null, accessKey = '', attachmentRemoval }: Props) {
   const { t, formatDate } = useUiLocale();
   const viewport = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLOListElement>(null);
@@ -72,7 +73,7 @@ export function MessageTimeline({ messages, actor, partner, loading, hasOlder, o
         {messages.map(message => <li key={message.id} data-message-id={message.id} className={`${styles.message} ${message.senderUserId === actor ? styles.own : ''}`}>
           <span className={styles.speaker}>{message.senderUserId === actor ? t('exchange.messaging.you') : partner}</span>
           {message.text && <p>{message.text}</p>}
-          {message.attachments?.map(attachment => <AttachmentPreview key={attachment.id} attachment={attachment}
+          {message.attachments?.map(attachment => <AttachmentEntry key={attachment.id} attachment={attachment} canRemove={attachmentRemoval?.enabled&&message.senderUserId===actor} removeApi={attachmentRemoval?.api} onRemoved={attachmentRemoval?.onRemoved}
             authenticated={true} allowed={Boolean(actor && accessKey)} accessKey={accessKey + ':' + message.id}/>)}
           {message.context && <MessageContextCard queue={contextQueue} messageId={message.id}/>}
           <time dateTime={message.createdAt}>{formatDate(message.createdAt, { dateStyle: 'short', timeStyle: 'short' })}</time>

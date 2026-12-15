@@ -1,5 +1,6 @@
 import type { UiLocale } from '../ui-locale/ui-locale';
 const vi = {
+  removed:'T\u1ec7p \u0111\u00e3 \u0111\u01b0\u1ee3c x\u00f3a.',removeConfirm:'X\u00f3a t\u1ec7p kh\u1ecfi n\u1ed9i dung n\u00e0y?',keep:'Gi\u1eef t\u1ec7p',
   add:'Thêm tệp',list:'Tệp đính kèm',imageLimit:'JPG/PNG/WebP ≤ 4 MiB',videoLimit:'MP4 ≤ 3 MiB, 15 giây',textLimit:'TXT ≤ 64 KiB',parentLimit:'Tối đa 4 tệp',videoCountLimit:'1 video',
   privacy:'Tệp tuân theo quyền riêng tư của bài viết, nhóm hoặc tin nhắn này.',local:'Xem trước cục bộ, chưa phải bản đã kiểm tra.',
   unavailable:'Tệp đính kèm hiện chưa khả dụng.',queued:'Đang chờ',uploading:'Đang tải lên',pending:'Đang xử lý',ready:'Sẵn sàng',error:'Chưa hoàn tất',cancelled:'Đã hủy tải',
@@ -11,6 +12,7 @@ const vi = {
   metadata:'Chú thích và mô tả',caption:'Chú thích',alt:'Mô tả thay thế',saveMetadata:'Lưu mô tả',metadataHint:'Chỉ lưu khi tệp sẵn sàng. Chú thích tối đa 500 ký tự; mô tả thay thế tối đa 300 ký tự.',
 };
 const en:Record<keyof typeof vi,string> = {
+  removed:'The file has been removed.',removeConfirm:'Remove this file from this content?',keep:'Keep file',
   add:'Add files',list:'Attachments',imageLimit:'JPG/PNG/WebP ≤ 4 MiB',videoLimit:'MP4 ≤ 3 MiB, 15 seconds',textLimit:'TXT ≤ 64 KiB',parentLimit:'Up to 4 files',videoCountLimit:'1 video',
   privacy:'Files follow the privacy of this post, group or message.',local:'Local preview; not yet a validated server copy.',
   unavailable:'Attachments are currently unavailable.',queued:'Queued',uploading:'Uploading',pending:'Processing',ready:'Ready',error:'Not complete',cancelled:'Upload cancelled',

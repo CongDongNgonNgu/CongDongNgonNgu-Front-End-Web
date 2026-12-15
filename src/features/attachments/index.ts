@@ -5,3 +5,4 @@ export type { AttachmentComposerOptions,AttachmentComposerController } from './h
 export { AttachmentComposer } from './components/AttachmentComposer';
 export { AttachmentPreview } from './components/AttachmentPreview';
 export type { AttachmentPreviewOptions } from './hooks/use-attachment-preview';
+export { AttachmentEntry } from './components/AttachmentEntry';

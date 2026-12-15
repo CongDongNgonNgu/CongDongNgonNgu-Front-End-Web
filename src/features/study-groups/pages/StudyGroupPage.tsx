@@ -405,6 +405,7 @@ export function StudyGroupPageView({
                   busy={busy || sending}
                   contextQueue={contextQueue}
                   onWrite={send}
+                  onAttachmentRemoved={collaboration.reconcile}
                   onAction={(action, id) => setPending({ action, id })}
                 />
               </>
