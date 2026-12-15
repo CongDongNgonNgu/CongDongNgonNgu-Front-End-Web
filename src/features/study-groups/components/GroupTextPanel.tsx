@@ -1,4 +1,4 @@
-import { AttachmentComposer, AttachmentPreview, useAttachmentComposer, type AttachmentComposerOptions } from '../../attachments';
+import { AttachmentComposer, AttachmentEntry, useAttachmentComposer, type AttachmentComposerOptions } from '../../attachments';
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { Avatar } from "../../../components/ui/Surface";
 import { Button } from "../../../components/ui/Button";
@@ -21,7 +21,7 @@ export function GroupTextPanel({
   texts,
   busy,
   onWrite,
-  onAction,
+  onAction, onAttachmentRemoved,
   contextQueue,
   actorKey, groupId, contextKey, attachments,
 }: {
@@ -30,6 +30,7 @@ export function GroupTextPanel({
   role: GroupRole;
   texts: GroupText[];
   busy: boolean;
+  onAttachmentRemoved?:()=>void|Promise<void>;
   onWrite: (input: GroupWriteInput) => Promise<boolean>;
   onAction: (action: "hide" | "report", id: string) => void;
   contextQueue?: MessageContextRefresh | null;
@@ -110,7 +111,7 @@ export function GroupTextPanel({
             </header>
             {text.hidden ? <p>{t("groups.hidden")}</p> : null}
             <p className={styles.body}>{text.body}</p>
-            {text.attachments?.map(attachment => <AttachmentPreview key={attachment.id} attachment={attachment}
+            {text.attachments?.map(attachment => <AttachmentEntry key={attachment.id} attachment={attachment} canRemove={Boolean(attachments?.enabled&&!text.hidden&&actorKey===text.author.userId)} removeApi={attachments?.api} onRemoved={onAttachmentRemoved}
               authenticated={true} allowed={Boolean(actorKey && groupId)}
               accessKey={JSON.stringify([actorKey,groupId,contextKey,text.id,text.hidden,role])}/>)}
             {text.context ? (

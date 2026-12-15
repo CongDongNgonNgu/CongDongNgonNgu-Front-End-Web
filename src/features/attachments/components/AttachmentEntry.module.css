@@ -1,0 +1,4 @@
+.entry { display: grid; gap: var(--space-2); min-width: 0; }
+.entry > button { justify-self: start; min-height: 2.75rem; }
+.actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.actions button { min-height: 2.75rem; }
