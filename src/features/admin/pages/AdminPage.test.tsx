@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { AuthUser } from '../../auth/auth.types';
 import type { AdminApiPort } from '../admin-api';
-import type { AdminMetrics, AdminReport, AdminUser } from '../admin.types';
+import type { AdminFinanceQuery, AdminFinanceSummary, AdminMetrics, AdminReport, AdminUser } from '../admin.types';
 import { AdminPageView } from './AdminPage';
 
 afterEach(cleanup);
@@ -91,7 +91,7 @@ describe('AdminPageView', () => {
 
   it('loads recorded finance data only on explicit ADMIN request', async () => {
     const api = createApi();
-    api.getMembershipFinance = vi.fn(async query => ({
+    api.getMembershipFinance = vi.fn(async (query: AdminFinanceQuery): Promise<AdminFinanceSummary> => ({
       scope: 'RECORDED_MEMBERSHIP_SETTLEMENTS_ONLY', currency: 'VND', timeZone: 'Asia/Ho_Chi_Minh',
       fromInclusive: query.from, toExclusive: query.to, granularity: query.granularity,
       totals: { settledCount: '1', settledMinor: '125000', fulfilledCount: '1', fulfilledMinor: '125000', unfulfilledCount: '0', unfulfilledMinor: '0' },
