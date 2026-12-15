@@ -8,7 +8,7 @@ export function allowedAttachmentFormats(scope: AttachmentScope): readonly Attac
   if (['QUESTION', 'RESOURCE', 'CORRECTION_REQUEST', 'CHALLENGE'].includes(scope.postType)) return ['IMAGE', 'TEXT'];
   return ['DISCUSSION', 'LEARNING_JOURNAL', 'CULTURE'].includes(scope.postType) ? all : [];
 }
-export function validateAttachmentFile(file: File, existing: readonly { file: File; format: AttachmentFormat }[], allowed: readonly AttachmentFormat[]): { format: AttachmentFormat } | { error: AttachmentError } {
+export function validateAttachmentFile(file: File, existing: readonly { file: Pick<File, 'size'>; format: AttachmentFormat }[], allowed: readonly AttachmentFormat[]): { format: AttachmentFormat } | { error: AttachmentError } {
   if (existing.length >= ATTACHMENT_LIMITS.count) return { error: 'count' };
   const name = file.name.normalize('NFC').trim();
   if (!name || Array.from(name).length > 180 || new Blob([name]).size > 720 || /[\p{Cc}\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\uD800-\uDFFF\\/:]/u.test(file.name)) return { error: 'name' };

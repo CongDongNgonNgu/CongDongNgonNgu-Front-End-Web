@@ -1,3 +1,6 @@
+import { CommunityPostEditor } from '../components/CommunityPostEditor';
+import { attachmentCapabilities } from '../../attachments/attachment-capabilities';
+import type { RequestAttachmentOptions } from '../hooks/use-request-attachments';
 import { CommunityAttachments } from '../components/CommunityAttachments';
 import { CommunityDisclosure } from '../components/CommunityDisclosure';
 import { CorrectionRequestOriginal } from '../components/CorrectionRequestOriginal';
@@ -80,6 +83,7 @@ export interface CommunityPostDetailApi extends CommunityComposerApiPort, Commun
 }
 
 export interface CommunityPostDetailPageViewProps {
+  attachments?: RequestAttachmentOptions;
   api: CommunityPostDetailApi;
   structuredApi?: CommunityStructuredResponseApi;
   requestApi?: Pick<CommunityRequestApi, 'getCorrectionRequest'>;
@@ -219,6 +223,7 @@ function updateCommentTree(
 }
 
 export function CommunityPostDetailPageView({
+  attachments,
   api,
   structuredApi = correctionsApi,
   requestApi = correctionsApi,
@@ -254,8 +259,6 @@ export function CommunityPostDetailPageView({
   const [reportError, setReportError] = useState<string | null>(null);
   const [reportSubmitting, setReportSubmitting] = useState(false);
   const [editingPost, setEditingPost] = useState(false);
-  const [editPostDraft, setEditPostDraft] = useState('');
-  const [postSaving, setPostSaving] = useState(false);
   const [postDeleting, setPostDeleting] = useState(false);
   const [confirmPostDelete, setConfirmPostDelete] = useState(false);
   const [postActionError, setPostActionError] = useState<string | null>(null);
@@ -507,34 +510,6 @@ export function CommunityPostDetailPageView({
       setCommentSubmitting(false);
     }
   }, [api, commentDeleting, t, locale]);
-
-  const handlePostSave = useCallback(async () => {
-    if (!post) return;
-    const content = editPostDraft.trim();
-    if (!content) {
-      setPostActionError(t('community.detail.post.content.cannot.be.empty'));
-      return;
-    }
-    setPostSaving(true);
-    setPostActionError(null);
-    const input: CommunityPostUpdateInput = {
-      postType: post.postType,
-      languageCode: post.targetLanguage.code,
-      content,
-      cefrLevel: post.cefrLevel,
-      topic: post.topic,
-      visibility: post.visibility,
-    };
-    try {
-      const updated = await api.updatePost(post.id, input);
-      setPost(updated);
-      setEditingPost(false);
-    } catch {
-      setPostActionError(t('community.detail.could.not.update.the.post'));
-    } finally {
-      setPostSaving(false);
-    }
-  }, [api, editPostDraft, post, t, locale]);
 
   const handlePostDelete = useCallback(async () => {
     if (!post) return;
@@ -873,7 +848,6 @@ export function CommunityPostDetailPageView({
                               onClick={() => {
                                 setPostMenuOpen(false);
                                 setEditingPost(true);
-                                setEditPostDraft(post.content);
                                 setPostActionError(null);
                               }}
                             >
@@ -1030,22 +1004,9 @@ export function CommunityPostDetailPageView({
         onClose={() => setEditingPost(false)}
         returnFocusRef={postMenuTriggerRef}
       >
-            <label htmlFor="community-edit-post">{t('community.detail.content')}</label>
-            <textarea
-              id="community-edit-post"
-              value={editPostDraft}
-              onChange={(event) => setEditPostDraft(event.target.value)}
-              rows={8}
-              maxLength={50000}
-            />
-            {postActionError ? <p role="alert">{postActionError}</p> : null}
-            <div className="community-detail__modal-actions">
-              <button type="button" onClick={() => setEditingPost(false)}>
-                {t('community.detail.cancel')}</button>
-              <button type="button" onClick={() => void handlePostSave()} disabled={postSaving}>
-                {postSaving ? t('community.detail.saving') : t('community.detail.save.changes')}
-              </button>
-            </div>
+        {editingPost&&post&&<CommunityPostEditor key={JSON.stringify([currentUserId,post.id,post.updatedAt,post.visibility])}
+          post={post} actorId={authenticated?currentUserId??null:null} api={api} attachments={attachments}
+          onSaved={updated=>{setPost(updated);setEditingPost(false);}} onCancel={()=>setEditingPost(false)}/>}
       </Dialog>
 
       <Dialog
@@ -1172,10 +1133,12 @@ export function CommunityPostDetailPageView({
 }
 
 export function CommunityPostDetailPage({
+  attachments = attachmentCapabilities,
   api = communityApi,
   structuredApi = correctionsApi,
   requestApi = correctionsApi,
 }: {
+  attachments?: RequestAttachmentOptions;
   api?: CommunityPostDetailApi;
   structuredApi?: CommunityStructuredResponseApi;
   requestApi?: Pick<CommunityRequestApi, 'getCorrectionRequest'>;
@@ -1198,6 +1161,7 @@ export function CommunityPostDetailPage({
 
   return (
     <CommunityPostDetailPageView
+      attachments={attachments}
       key={JSON.stringify([postId,status,user?.id])}
       api={api}
       structuredApi={structuredApi}

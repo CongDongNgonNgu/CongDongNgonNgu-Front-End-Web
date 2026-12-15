@@ -78,3 +78,11 @@ it('aborts metadata custody on scope change and rejects its late response',async
   act(()=>{void result.current.saveMetadata(result.current.items[0].key,{caption:'private',alt:'private'});});const signal=vi.mocked(port.updateMetadata).mock.calls[0][2];
   rerender({key:'membership-generation2'});expect(signal.aborted).toBe(true);await act(async()=>finish({...draft('READY'),caption:'private',alt:'private',metadataVersion:1}));expect(result.current.items).toEqual([]);expect(URL.revokeObjectURL).toHaveBeenCalled();
 });
+
+it('counts retained files and their video/byte budgets before initiating another draft',()=>{
+  const port=api();
+  const {result,rerender}=renderHook(({retainedFiles})=>useAttachmentComposer({api:port,actorKey:'u1',scope,enabled:true,retainedFiles}),{initialProps:{retainedFiles:Array.from({length:4},()=>({format:'IMAGE' as const,bytes:1})) as {format:'IMAGE'|'VIDEO';bytes:number}[]}});
+  act(()=>result.current.addFiles([file()]));expect(result.current.error).toBe('count');expect(port.initiate).not.toHaveBeenCalled();
+  rerender({retainedFiles:[{format:'VIDEO',bytes:100}]});act(()=>result.current.addFiles([new File(['x'],'second.mp4',{type:'video/mp4'})]));expect(result.current.error).toBe('video-count');expect(port.initiate).not.toHaveBeenCalled();
+  rerender({retainedFiles:[{format:'IMAGE',bytes:16*1048576}]});act(()=>result.current.addFiles([file()]));expect(result.current.error).toBe('total-size');expect(port.initiate).not.toHaveBeenCalled();
+});
