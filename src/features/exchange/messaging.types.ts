@@ -1,3 +1,4 @@
+import type { AttachmentReference } from '../attachments/attachment.types';
 import type { MessageContextCard, MessageContextType } from '../communication/context.types';
 export type { MessageContextCard, MessageContextType, MessageContextProjection, MessageContextApi } from '../communication/context.types';
 
@@ -24,6 +25,7 @@ export interface DirectMessage {
   clientMessageId: string;
   createdAt: string;
   context?: MessageContextCard | null;
+  attachments?: AttachmentReference[];
 }
 export interface MessageHistoryInput { limit?: number; before?: string; after?: string }
 export interface MessageHistoryPage {
@@ -33,6 +35,7 @@ export interface MessageHistoryPage {
   afterCursor: string;
 }
 export interface SendMessageInput {
+  attachmentIds?: string[];
   clientMessageId: string; text?: string; contextType?: MessageContextType; contextId?: string;
 }
 export interface MessagingApiContract {

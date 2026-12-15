@@ -1,3 +1,4 @@
+import type { AttachmentReference } from '../attachments/attachment.types';
 export const COMMUNITY_POST_TYPES = [
   'DISCUSSION',
   'QUESTION',
@@ -45,6 +46,7 @@ export interface CommunityLanguage {
 }
 
 export interface CommunityPost {
+  attachments?: AttachmentReference[];
   id: string;
   author: CommunityAuthor;
   targetLanguage: CommunityLanguage;
@@ -71,6 +73,7 @@ export interface CommunityPostListResponse {
 }
 
 export interface CommunityCreatePostInput {
+  attachmentIds?: string[];
   postType: CommunityPostType;
   languageCode: string;
   content: string;

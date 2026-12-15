@@ -30,7 +30,7 @@ export class MessagingApi implements MessagingApiContract, MessageContextApi {
     // Construct the allowed body explicitly: sender and sequence are server-owned.
     return this.auth.requestProtected(path(id) + '/messages', { ...cancellation(signal), method: 'POST',
       body: JSON.stringify({ clientMessageId: input.clientMessageId, text: input.text,
-        contextType: input.contextType, contextId: input.contextId }) });
+        contextType: input.contextType, contextId: input.contextId, attachmentIds: input.attachmentIds }) });
   }
   context(id: string, messageId: string, signal?: AbortSignal): Promise<MessageContextProjection> {
     return this.auth.requestProtected(path(id) + '/messages/' + encodeURIComponent(messageId) + '/context', cancellation(signal));

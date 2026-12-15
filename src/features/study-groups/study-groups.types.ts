@@ -1,3 +1,4 @@
+import type { AttachmentReference } from '../attachments/attachment.types';
 import type {
   MessageContextCard,
   MessageContextType,
@@ -20,6 +21,7 @@ export interface GroupMember {
   joinedAt: string;
 }
 export interface GroupText {
+  attachments?: AttachmentReference[];
   sequence?: string;
   context?: MessageContextCard | null;
   id: string;
@@ -54,6 +56,7 @@ export interface GroupPage<T> {
 }
 
 export interface GroupWriteInput {
+  attachmentIds?: string[];
   body?: string;
   clientMessageId?: string;
   contextType?: MessageContextType;
