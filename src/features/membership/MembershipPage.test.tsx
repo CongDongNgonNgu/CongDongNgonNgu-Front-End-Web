@@ -109,6 +109,7 @@ function makeApi(overrides: Partial<MembershipPageApi> = {}): MembershipPageApi 
     getContributionCredit: vi.fn().mockResolvedValue(credit),
     createOrder: vi.fn().mockResolvedValue({ order: pendingOrder, created: true }),
     getOrder: vi.fn().mockResolvedValue(pendingOrder),
+    listOrders: vi.fn().mockResolvedValue({ items: [], nextOffset: null }),
     createPaymentAttempt: vi.fn().mockResolvedValue({
       id: '66666666-6666-4666-8666-666666666666',
       orderId: pendingOrder.id,
@@ -150,14 +151,36 @@ describe('MembershipPage', () => {
     expect(api.getContributionCredit).not.toHaveBeenCalled();
   });
 
-  it('uses server membership status and does not render renewal or cancellation promises', async () => {
+  it('allows manual same-plan renewal only for a current purchased membership', async () => {
     const api = makeApi({ getCapabilities: vi.fn().mockResolvedValue(activeCapabilities) });
     renderPage(api, 'authenticated');
 
     expect(await screen.findByText('Đang hoạt động')).toBeVisible();
     expect(screen.getByText(/1 thg 10, 2026/)).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Gói hiện tại đang hoạt động' })).toBeDisabled();
-    expect(screen.queryByText(/gia hạn|hủy|tự động/iu)).not.toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Gia hạn gói hiện tại' }));
+    expect(api.createOrder).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/tự động/iu)).not.toBeInTheDocument();
+  });
+
+  it('blocks renewal of a granted membership and keeps QR capability authoritative', async () => {
+    const api = makeApi({ getCapabilities: vi.fn().mockResolvedValue({
+      ...activeCapabilities, membership: { ...activeCapabilities.membership, source: 'ADMIN_GRANT' },
+    }) });
+    renderPage(api, 'authenticated');
+    expect(await screen.findByRole('button', { name: 'Gói hiện tại đang hoạt động' })).toBeDisabled();
+  });
+
+  it('loads private order history on demand', async () => {
+    const api = makeApi({ listOrders: vi.fn().mockResolvedValue({ items: [pendingOrder], nextOffset: null }) });
+    const user = userEvent.setup();
+    renderPage(api, 'authenticated');
+    expect(api.listOrders).not.toHaveBeenCalled();
+    await user.click(await screen.findByRole('button', { name: 'Xem lịch sử' }));
+    expect(api.listOrders).toHaveBeenCalledWith(20, 0);
+    const list = await screen.findByRole('list', { name: 'Các đơn hàng của bạn' });
+    expect(within(list).getByText('Chờ thanh toán')).toBeVisible();
+    expect(within(list).getByRole('link', { name: 'Chi tiết' })).toHaveAttribute('href', `/membership/checkout/${pendingOrder.id}`);
   });
 
   it('does not trust a forged success query and shows only server order state', async () => {

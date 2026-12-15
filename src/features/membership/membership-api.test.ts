@@ -49,12 +49,14 @@ describe('MembershipApi', () => {
     const api = new MembershipApi(client);
 
     await api.getCatalog();
+    await api.listOrders(20, 40);
     await api.createOrder('plan/id', 'price/id', 'checkout-key-1');
     await api.createPaymentAttempt('order/id', 'attempt-key-1');
     await api.redeemContributionCredit('plan/id', 1, 'credit-key-1');
 
     expect(calls).toEqual([
       { path: '/membership/catalog', init: undefined },
+      { path: '/membership/orders?limit=20&offset=40', init: undefined },
       {
         path: '/membership/orders',
         init: {

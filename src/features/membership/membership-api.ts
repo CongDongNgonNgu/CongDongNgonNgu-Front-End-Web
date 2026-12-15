@@ -6,6 +6,7 @@ import type {
   MembershipContributionCreditProjection,
   MembershipCreditRedemption,
   MembershipPaymentAttempt,
+  MembershipOrderHistory,
   MembershipRequestClient,
 } from './membership.types';
 
@@ -30,6 +31,11 @@ export class MembershipApi {
       headers: { 'Idempotency-Key': idempotencyKey },
       body: JSON.stringify({ planVersionId, priceId }),
     });
+  }
+
+  listOrders(limit = 20, offset = 0): Promise<MembershipOrderHistory> {
+    const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    return this.client.requestProtected<MembershipOrderHistory>(`/membership/orders?${query}`);
   }
 
   getOrder(orderId: string): Promise<MembershipCheckoutOrder> {

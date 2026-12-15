@@ -21,7 +21,10 @@ import {
   formatMembershipDate,
   formatMembershipPeriod,
   membershipStatusLabel,
+  canRenewMembership,
+  membershipOrderStatusLabel,
 } from './membership.utils';
+import { MembershipOrderHistoryPanel } from './MembershipOrderHistoryPanel';
 import styles from './MembershipPage.module.css';
 
 export type MembershipPageApi = Pick<MembershipApi,
@@ -30,6 +33,7 @@ export type MembershipPageApi = Pick<MembershipApi,
   | 'getContributionCredit'
   | 'createOrder'
   | 'getOrder'
+  | 'listOrders'
   | 'createPaymentAttempt'
   | 'redeemContributionCredit'
 >;
@@ -49,6 +53,7 @@ export function MembershipPage({ api = membershipApi }: { api?: MembershipPageAp
   const [searchParams] = useSearchParams();
   return (
     <MembershipPageView
+      key={auth?.user?.id ?? 'anonymous'}
       api={api}
       authStatus={auth?.status ?? 'unauthenticated'}
       orderId={orderId}
@@ -143,8 +148,11 @@ export function MembershipPageView({ api, authStatus, orderId, forgedReturn = fa
     if (!stillExists) setSelectedPlanKey(planKey(firstPlan));
   }, [catalog, selectedPlanKey]);
 
-  const activeMembership = capabilities?.plan.productCode !== 'FREE'
-    && (capabilities?.membership.status === 'ACTIVE' || capabilities?.membership.status === 'SCHEDULED');
+  const activeMembership = capabilities?.membership.status === 'SCHEDULED' ||
+    (capabilities?.plan.productCode !== 'FREE' && capabilities?.membership.status === 'ACTIVE');
+  const accountUnconfirmed = authStatus === 'authenticated' && capabilities === null;
+  const purchaseBlocked = (plan: MembershipCatalogPlan) =>
+    accountUnconfirmed || (activeMembership && !canRenewMembership(capabilities, plan));
   const redeemPlan = catalog?.plans[0] ?? null;
 
   async function handlePurchase(plan: MembershipCatalogPlan): Promise<void> {
@@ -156,7 +164,7 @@ export function MembershipPageView({ api, authStatus, orderId, forgedReturn = fa
       navigate('/login', { state: { from: location.pathname } });
       return;
     }
-    if (checkoutLoading || activeMembership) return;
+    if (checkoutLoading || purchaseBlocked(plan)) return;
     setCheckoutLoading(true);
     setCheckoutError('');
     try {
@@ -275,11 +283,11 @@ export function MembershipPageView({ api, authStatus, orderId, forgedReturn = fa
                   action={(
                     <Button
                       fullWidth
-                      disabled={authStatus === 'loading' || activeMembership === true || catalog.payment.qrAvailable !== true || formatMembershipAmount(plan.price.amountMinor, plan.price.currency) === null}
+                      disabled={authStatus === 'loading' || purchaseBlocked(plan) || catalog.payment.qrAvailable !== true || formatMembershipAmount(plan.price.amountMinor, plan.price.currency) === null}
                       loading={checkoutLoading && selectedPlanKey === planKey(plan)}
                       onClick={() => void handlePurchase(plan)}
                     >
-                      {activeMembership ? 'Gói hiện tại đang hoạt động' : catalog.payment.qrAvailable !== true ? 'Thanh toán QR chưa mở' : authStatus === 'authenticated' ? 'Tiếp tục checkout' : 'Đăng nhập để mua'}
+                      {catalog.payment.qrAvailable !== true ? 'Thanh toán QR chưa mở' : accountUnconfirmed ? 'Đang xác nhận tài khoản' : canRenewMembership(capabilities, plan) ? 'Gia hạn gói hiện tại' : activeMembership ? 'Gói hiện tại đang hoạt động' : authStatus === 'authenticated' ? 'Tiếp tục checkout' : 'Đăng nhập để mua'}
                     </Button>
                   )}
                 />
@@ -327,6 +335,7 @@ export function MembershipPageView({ api, authStatus, orderId, forgedReturn = fa
                 />
               ) : null}
               {capabilities ? <AccountSummary capabilities={capabilities} catalog={catalog} /> : null}
+              <MembershipOrderHistoryPanel api={api} />
               {credit ? (
                 <CreditPanel
                   credit={credit}
@@ -523,7 +532,7 @@ function CheckoutPanel({
         <Card className={styles.checkoutCard}>
           <div className={styles.checkoutHeader}>
             <div><p className={styles.planKicker}>ORDER SERVER</p><h3>{order.product.displayName}</h3></div>
-            <Badge tone={order.status === 'PAID' ? 'success' : order.status === 'FAILED' ? 'danger' : 'warning'}>{orderStatusLabel(order.status)}</Badge>
+            <Badge tone={order.status === 'PAID' ? 'success' : order.status === 'FAILED' ? 'danger' : 'warning'}>{membershipOrderStatusLabel(order.status)}</Badge>
           </div>
           <div className={styles.checkoutFacts}>
             <span>{formatMembershipAmount(order.price.amountMinor, order.price.currency) ?? 'Giá chưa sẵn sàng'}</span>
@@ -591,15 +600,6 @@ function sourceLabel(source: MembershipCapabilityProjection['membership']['sourc
     case 'PURCHASE': return 'Mua membership';
     case 'CONTRIBUTION_CREDIT': return 'Đóng góp cộng đồng';
     case 'ADMIN_GRANT': return 'Cấp bởi quản trị viên';
-  }
-}
-
-function orderStatusLabel(status: MembershipCheckoutOrder['status']): string {
-  switch (status) {
-    case 'PENDING_PAYMENT': return 'Chờ thanh toán';
-    case 'PAID': return 'Đã thanh toán';
-    case 'FAILED': return 'Thanh toán thất bại';
-    case 'CANCELLED': return 'Đã hủy';
   }
 }
 
