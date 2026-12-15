@@ -1,0 +1,25 @@
+name: PAY-324 lockfile repair candidate
+on:
+  pull_request:
+    branches: [dev]
+permissions:
+  contents: read
+jobs:
+  regenerate:
+    if: github.head_ref == 'chore/pay324-dependency-lock-repair'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+      - name: Generate lockfile repair without lifecycle scripts
+        run: npm audit fix --package-lock-only --ignore-scripts --no-fund
+      - name: Emit dependency-only patch for independent review
+        if: always()
+        run: git diff -- package.json package-lock.json
+      - name: Verify repaired lockfile audit
+        run: npm audit --audit-level=moderate
