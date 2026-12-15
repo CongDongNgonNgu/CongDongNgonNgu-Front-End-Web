@@ -1,3 +1,4 @@
+import { CommunityAttachments } from '../components/CommunityAttachments';
 import { CommunityDisclosure } from '../components/CommunityDisclosure';
 import { CorrectionRequestOriginal } from '../components/CorrectionRequestOriginal';
 import { useCorrectionRequestSource } from '../hooks/useCorrectionRequestSource';
@@ -923,6 +924,7 @@ export function CommunityPostDetailPageView({
               </div>
             </header>
 
+            <CommunityAttachments post={post} authenticated={authenticated} actorId={currentUserId} allowed={!postLoading && !postError}/>
             {post.postType === 'CORRECTION_REQUEST' ? <CorrectionRequestOriginal source={correctionSource} content={post.content} direction={post.targetLanguage.direction} /> : <p className={presentation.content} dir={post.targetLanguage.direction}>{post.content}</p>}
 
             <div className="community-detail__post-actions" aria-label={t('community.detail.post.actions')}>
@@ -1196,6 +1198,7 @@ export function CommunityPostDetailPage({
 
   return (
     <CommunityPostDetailPageView
+      key={JSON.stringify([postId,status,user?.id])}
       api={api}
       structuredApi={structuredApi}
       requestApi={requestApi}

@@ -1,3 +1,4 @@
+import { AttachmentComposer, useAttachmentComposer, type AttachmentComposerOptions } from '../../attachments';
 import { useUiLocale } from '../../ui-locale/UiLocaleProvider';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiClientError } from '../../../services/api-client';
@@ -9,6 +10,7 @@ import type {
   CommunityComposerInput,
   CommunityCreatePostInput,
   CommunityPost,
+  CommunityPostType,
 } from '../community.types';
 import { COMMUNITY_POST_TYPE_LABELS_KEYS } from '../community.constants';
 import {
@@ -26,7 +28,10 @@ export interface CommunityComposerApiPort {
 interface CommunityComposerProps {
   open: boolean;
   authenticated: boolean;
+  actorId?: string;
+  attachments?: Pick<AttachmentComposerOptions, 'api' | 'enabled' | 'allowedFormats'>;
   languages: Array<{
+    id?: string;
     code: string;
     nativeName: string;
     englishName: string;
@@ -52,6 +57,8 @@ function blankInput(languageCode = ''): CommunityComposerInput {
 export function CommunityComposer({
   open,
   authenticated,
+  actorId,
+  attachments,
   languages,
   initialLanguageCode = '',
   api,
@@ -64,6 +71,15 @@ export function CommunityComposer({
   const [errors, setErrors] = useState<ComposerValidationErrors>({});
   const [submitError, setSubmitError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const selectedLanguageId = languages.find(language => language.code === input.languageCode)?.id ?? '';
+  const validPostType = COMMUNITY_POST_TYPES.includes(input.postType as CommunityPostType);
+  const attachmentComposer = useAttachmentComposer({ ...attachments, actorKey: authenticated ? actorId ?? null : null,
+    scope: { kind: 'COMMUNITY', postType: validPostType ? input.postType as CommunityPostType : 'DISCUSSION',
+      languageId: selectedLanguageId, visibility: input.visibility },
+    enabled: Boolean(attachments?.enabled && open && authenticated && actorId && validPostType && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(selectedLanguageId)),
+    contextKey: String(open) });
+  const identity = JSON.stringify([actorId, authenticated, open, input.postType, selectedLanguageId, input.visibility]);
+  const currentIdentity = useRef(identity);currentIdentity.current = identity;
   const metadataRef = useRef<HTMLDetailsElement>(null);
 
   useEffect(() => {
@@ -71,10 +87,11 @@ export function CommunityComposer({
     setInput(blankInput(initialLanguageCode));
     setErrors({});
     setSubmitError('');
+    setIsSubmitting(false);
     if (metadataRef.current) {
       metadataRef.current.open = typeof window === 'undefined' || window.innerWidth > 560;
     }
-  }, [initialLanguageCode, open]);
+  }, [initialLanguageCode, open, actorId, authenticated]);
 
   const update = (field: keyof CommunityComposerInput, value: string) => {
     setInput((current) => ({ ...current, [field]: value }));
@@ -92,22 +109,28 @@ export function CommunityComposer({
     const nextErrors = validateComposerInput(input, locale);
     setErrors(nextErrors);
     setSubmitError('');
-    if (Object.keys(nextErrors).length > 0) return;
+    if (Object.keys(nextErrors).length > 0 || !attachmentComposer.canSubmit || isSubmitting) return;
+    const submittedIdentity = identity;
 
     setIsSubmitting(true);
     try {
-      const post = await api.createPost(buildCreatePostPayload(input));
+      const post = await api.createPost(buildCreatePostPayload(input, attachmentComposer.readyIds));
+      if (currentIdentity.current !== submittedIdentity) return;
+      attachmentComposer.reset();
       onCreated(post);
       setInput(blankInput(initialLanguageCode));
       onClose();
     } catch (error) {
+      if (currentIdentity.current !== submittedIdentity) return;
       setSubmitError(
-        error instanceof ApiClientError && error.status === 429
+        error instanceof ApiClientError && error.status === 409 && attachmentComposer.readyIds.length
+          ? t('community.posts.request.conflict', { kind: t(COMMUNITY_POST_TYPE_LABELS_KEYS[input.postType as CommunityPostType]) })
+          : error instanceof ApiClientError && error.status === 429
           ? t("community.posts.you.have.posted.too.often.please.try.again")
           : t("community.posts.unable.to.publish.your.post.please.try.again"),
       );
     } finally {
-      setIsSubmitting(false);
+      if (currentIdentity.current === submittedIdentity) setIsSubmitting(false);
     }
   };
 
@@ -127,7 +150,7 @@ export function CommunityComposer({
       footer={(
         <div className={styles.actions}>
           <Button variant='quiet' type='button' onClick={onClose} disabled={isSubmitting}>{t("community.posts.cancel")}</Button>
-          <Button className={styles.publishAction} type='submit' form='community-composer-form' loading={isSubmitting}>{t("community.posts.publish.post")}</Button>
+          <Button className={styles.publishAction} type='submit' form='community-composer-form' loading={isSubmitting} disabled={!attachmentComposer.canSubmit}>{t("community.posts.publish.post")}</Button>
         </div>
       )}
     >
@@ -135,6 +158,7 @@ export function CommunityComposer({
 
         <div className={styles.fieldGrid}>
           <SelectControl
+            disabled={isSubmitting}
             id='community-post-type'
             label={t("community.posts.post.type")}
             value={input.postType}
@@ -149,6 +173,7 @@ export function CommunityComposer({
           </SelectControl>
 
           <SelectControl
+            disabled={isSubmitting}
             id='community-language'
             label={t("community.posts.target.language")}
             value={input.languageCode}
@@ -166,17 +191,20 @@ export function CommunityComposer({
         </div>
 
         <Textarea
+          disabled={isSubmitting}
           id='community-content'
           label={t("community.posts.content")}
           value={input.content}
           onChange={(event) => update('content', event.target.value)}
           error={errors.content}
-          hint={t("community.posts.plain.text.only.without.embedded.links.or.attachments")}
+          hint={attachmentComposer.enabled ? undefined : t("community.posts.plain.text.only.without.embedded.links.or.attachments")}
           required
           rows={7}
         />
         <p className={styles.charCount} aria-live='polite'>
           {t('community.posts.characterCount', { count: countUnicodeCodePoints(input.content), max: formatNumber(20000) })}</p>
+
+        <AttachmentComposer composer={attachmentComposer} disabled={isSubmitting}/>
 
         <details
           ref={metadataRef}
@@ -189,6 +217,7 @@ export function CommunityComposer({
           <div className={styles.metadataFields}>
             <div className={styles.fieldGrid}>
               <SelectControl
+                disabled={isSubmitting}
                 id='community-cefr'
                 label={t("community.posts.language.proficiency.cefr")}
                 value={input.cefrLevel}
@@ -201,6 +230,7 @@ export function CommunityComposer({
               </SelectControl>
 
               <TextInput
+                disabled={isSubmitting}
                 id='community-topic'
                 label={t("community.posts.topic.discussion.context")}
                 value={input.topic}
@@ -212,11 +242,12 @@ export function CommunityComposer({
           </div>
         </details>
 
-        <fieldset className={styles.visibilityGroup} aria-invalid={Boolean(errors.visibility)} aria-describedby={errors.visibility ? 'community-visibility-error' : undefined}>
+        <fieldset disabled={isSubmitting} className={styles.visibilityGroup} aria-invalid={Boolean(errors.visibility)} aria-describedby={errors.visibility ? 'community-visibility-error' : undefined}>
           <legend>{t("community.posts.visibility")}</legend>
           <div className={styles.visibilityOptions}>
             <label className={[styles.visibilityOption, input.visibility === 'PUBLIC' ? styles.visibilityOptionSelected : ''].filter(Boolean).join(' ')}>
               <input
+                disabled={isSubmitting}
                 type='radio'
                 name='community-visibility'
                 value='PUBLIC'

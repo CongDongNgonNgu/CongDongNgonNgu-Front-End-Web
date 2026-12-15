@@ -1,0 +1,30 @@
+import { describe, expect, it, vi } from 'vitest';
+import { AttachmentApi } from './attachment.api';
+const id = 'a8fe8684-2b52-4397-a9a2-d616d900557f';
+describe('attachment API adapter', () => {
+  it('uses existing protected API and real raw file PUT rather than multipart or a provider URL', async () => {
+    const calls: Array<[string, RequestInit]> = [];
+    const requestProtected = vi.fn(async (path: string, init: RequestInit = {}) => { calls.push([path, init]); return path === '/auth/csrf' ? { csrfToken: 'csrf' } : { id, state: 'TEMPORARY' }; });
+    const xhr = { open: vi.fn(), setRequestHeader: vi.fn(), send: vi.fn(), abort: vi.fn(), upload: {} as XMLHttpRequestUpload, status: 200, responseText: '{"success":true,"data":{"state":"PENDING"}}' };
+    const api = new AttachmentApi({ requestProtected, getAccessToken: () => 'token' } as never, { xhrFactory: () => xhr as unknown as XMLHttpRequest, baseUrl: '/api/v1' });
+    const signal = new AbortController().signal, file = new File(['note'], 'a.txt', { type: 'text/plain' }), progress = vi.fn();
+    await api.initiate({ clientUploadId: id, scope: {kind:'STUDY_GROUP',groupId:id}, filename:file.name,mime:file.type,bytes:file.size }, signal);
+    expect(calls[0][0]).toBe('/attachments');expect(calls[0][1].signal).toBe(signal);
+    const result = api.upload(id, file, signal, progress);await vi.waitFor(()=>expect(xhr.send).toHaveBeenCalledWith(file));
+    expect(xhr.open).toHaveBeenCalledWith('PUT','/api/v1/attachments/'+id+'/content',true);
+    expect(xhr.setRequestHeader).toHaveBeenCalledWith('Authorization','Bearer token');expect(xhr.setRequestHeader).toHaveBeenCalledWith('X-CSRF-Token','csrf');
+    expect(xhr.setRequestHeader).not.toHaveBeenCalledWith('Content-Length',expect.anything());
+    (xhr.upload as unknown as {onprogress:(e:unknown)=>void}).onprogress({loaded:2,lengthComputable:true,total:4});expect(progress).toHaveBeenCalledWith(2);
+    (xhr as unknown as {onload:()=>void}).onload();await expect(result).resolves.toEqual({state:'PENDING'});
+  });
+  it('aborts before opening XHR when original scope expires during CSRF acquisition', async () => {
+    let resolve!: (v:unknown)=>void;const client={requestProtected:vi.fn(()=>new Promise(r=>{resolve=r;})),getAccessToken:()=> 'token'},xhrFactory=vi.fn();
+    const api=new AttachmentApi(client as never,{xhrFactory}),abort=new AbortController();const pending=api.upload(id,new File(['x'],'a.txt',{type:'text/plain'}),abort.signal,vi.fn());abort.abort();resolve({csrfToken:'csrf'});await expect(pending).rejects.toMatchObject({name:'AbortError'});expect(xhrFactory).not.toHaveBeenCalled();
+  });
+});
+
+it('never retries an invalid supplied identity as anonymous and uses only canonical blob routes',async()=>{const fetcher=vi.fn().mockResolvedValue(new Response('{}',{status:401})),client={requestProtected:vi.fn(),getAccessToken:()=> 'invalid'};const api=new AttachmentApi(client as never,{fetcher,baseUrl:'/api/v1'});await expect(api.read(id,'content',new AbortController().signal,true)).rejects.toMatchObject({status:401});expect(fetcher).toHaveBeenCalledTimes(1);expect(new Headers(fetcher.mock.calls[0][1].headers).get('Authorization')).toBe('Bearer invalid');const absent=new AttachmentApi({...client,getAccessToken:()=>null} as never,{fetcher});await expect(absent.read(id,'content',new AbortController().signal,true)).rejects.toMatchObject({status:401});expect(fetcher).toHaveBeenCalledTimes(1);});
+
+it('checks the original UI context after CSRF before reading a changed token or dispatching XHR',async()=>{let finish!:(v:unknown)=>void,current=true;const getAccessToken=vi.fn(()=> 'new-account-token'),xhrFactory=vi.fn();const client={requestProtected:vi.fn(()=>new Promise(r=>{finish=r;})),getAccessToken};const api=new AttachmentApi(client as never,{xhrFactory});const pending=api.upload(id,new File(['x'],'a.txt',{type:'text/plain'}),new AbortController().signal,vi.fn(),()=>current);current=false;finish({csrfToken:'csrf'});await expect(pending).rejects.toMatchObject({name:'AbortError'});expect(getAccessToken).toHaveBeenCalledTimes(1);expect(xhrFactory).not.toHaveBeenCalled();});
+
+it('does not dispatch original file bytes under a token replaced during CSRF acquisition',async()=>{let token='original-account-token',finish!:(v:unknown)=>void;const xhrFactory=vi.fn(),client={requestProtected:vi.fn(()=>new Promise(r=>{finish=r;})),getAccessToken:()=>token};const api=new AttachmentApi(client as never,{xhrFactory});const pending=api.upload(id,new File(['private'],'a.txt',{type:'text/plain'}),new AbortController().signal,vi.fn());token='different-account-token';finish({csrfToken:'new-csrf'});await expect(pending).rejects.toMatchObject({name:'AbortError'});expect(xhrFactory).not.toHaveBeenCalled();});

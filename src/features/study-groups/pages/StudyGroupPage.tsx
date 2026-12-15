@@ -1,3 +1,4 @@
+import type { AttachmentComposerOptions } from '../../attachments';
 import { ApiClientError } from "../../../services/api-client";
 import { MessageStreamClient } from "../../communication/message-stream.client";
 import { useMessageStream } from "../../communication/hooks/use-message-stream";
@@ -63,6 +64,7 @@ export function StudyGroupPageView({
   userId,
   authenticated,
   authLoading = false,
+  attachments,
 }: {
   api: StudyGroupsApi;
   connectionsApi?: Pick<ConnectionListApi, "listConnections">;
@@ -74,6 +76,7 @@ export function StudyGroupPageView({
   userId: string;
   authenticated: boolean;
   authLoading?: boolean;
+  attachments?: Pick<AttachmentComposerOptions, 'api' | 'enabled' | 'allowedFormats'>;
 }) {
   const { t } = useUiLocale();
   const navigate = useNavigate();
@@ -391,6 +394,10 @@ export function StudyGroupPageView({
                 <p className={styles.note}>{t("groups.collaboration.full")}</p>
                 <GroupTextPanel
                   key={userId + ":" + groupId + ":" + collaboration.epoch}
+                  actorKey={authenticated ? userId : undefined}
+                  groupId={groupId}
+                  contextKey={String(collaboration.epoch)}
+                  attachments={attachments}
                   role={data.group.role}
                   texts={collaboration.texts}
                   busy={busy || sending}

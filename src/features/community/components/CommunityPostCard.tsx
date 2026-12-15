@@ -1,3 +1,4 @@
+import { CommunityAttachments } from './CommunityAttachments';
 import { useUiLocale } from '../../ui-locale/UiLocaleProvider';
 import { translate, type UiLocale, type TranslationKey } from '../../ui-locale/ui-locale';
 import { useId, useState } from 'react';
@@ -31,6 +32,7 @@ interface CommunityPostCardProps {
   post: CommunityPost;
   api: CommunityPostActionsApi;
   authenticated: boolean;
+  actorId?: string;
   onAuthRequired: () => void;
 }
 
@@ -50,6 +52,7 @@ export function CommunityPostCard({
   post,
   api,
   authenticated,
+  actorId,
   onAuthRequired,
 }: CommunityPostCardProps) {
   const { t, locale, formatNumber, formatDate } = useUiLocale();
@@ -165,6 +168,7 @@ export function CommunityPostCard({
 
         {post.topic ? <p className={styles.topic}>#{post.topic}</p> : null}
         <p className={styles.content} dir={post.targetLanguage.direction}>{post.content}</p>
+        <CommunityAttachments post={post} authenticated={authenticated} actorId={actorId}/>
         <Link
           className={styles.detailLink}
           to={`/community/posts/${encodeURIComponent(post.id)}`}

@@ -29,12 +29,10 @@ export interface CommunityFeedState {
   prependPost: (post: CommunityPost) => void;
 }
 export function mergeUniquePosts(first: CommunityPost[], second: CommunityPost[]): CommunityPost[] {
-  const seen = new Set<string>();
-  return [...first, ...second].filter((post) => {
-    if (seen.has(post.id)) return false;
-    seen.add(post.id);
-    return true;
-  });
+  // A fresh parent projection replaces optional refs too; absence must clear old media.
+  const byId = new Map(first.map(post => [post.id, post]));
+  for (const post of second) byId.set(post.id, post);
+  return [...byId.values()];
 }
 export function isCommunityCursorError(error: unknown): boolean {
   return error instanceof ApiClientError && error.code === 'COMMUNITY_INVALID_CURSOR';

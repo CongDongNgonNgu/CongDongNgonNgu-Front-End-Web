@@ -370,3 +370,12 @@ it("makes one bounded fresh projection when promotion grants hidden-text moderat
   expect(sync).toHaveBeenLastCalledWith("g", { limit: 20, renderedIds: [] });
   expect(result.current.texts[0].hidden).toBe(true);
 });
+
+it('drops omitted refs when the fresh projection has an unchanged domain version', async () => {
+  const initial = { ...text('one'), attachments: [{ id: 'blob', format: 'IMAGE' as const, caption: '', alt: '' }] };
+  const api = { sync: vi.fn().mockResolvedValueOnce(page([initial])).mockResolvedValue(page([text('one')], { stillVisibleIds: ['one'] })), markRead: vi.fn() };
+  const view = renderHook(() => useGroupCollaboration({ api, groupId: 'g', actor: 'A', enabled: true, onAccessLost: vi.fn() }));
+  await waitFor(() => expect(view.result.current.texts).toHaveLength(1));
+  await act(() => view.result.current.reconcile());
+  expect(view.result.current.texts[0].attachments).toBeUndefined();
+});
