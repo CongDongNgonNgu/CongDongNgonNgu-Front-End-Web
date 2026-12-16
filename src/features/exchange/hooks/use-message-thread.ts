@@ -20,6 +20,7 @@ interface Scope {
   reconcile: () => Promise<void>;
   loadOlder: () => Promise<void>;
   acceptSent: (message: DirectMessage) => void;
+  setRenderedIds: (ids: readonly string[]) => void;
 }
 
 // Owns protected history only. Stream transport, sending and visible read markers
@@ -32,6 +33,8 @@ export function useMessageThread(api: MessagingApiContract, id: string, actor?: 
     if (!actor || !id) { scopeRef.current = null; setOwned({ scope: null, state: empty() }); return; }
     const abort = new AbortController();
     let state = empty(), after: string | null = null, before: string | null = null;
+    let renderedIds: string[] = [];
+    const projectedVersion = new Map<string,string>();
     let pending = false, working: Promise<void> | null = null;
     const active = () => !abort.signal.aborted && scopeRef.current === scope;
     const publish = (patch: Partial<ThreadState>) => {
@@ -39,7 +42,7 @@ export function useMessageThread(api: MessagingApiContract, id: string, actor?: 
       state = { ...state, ...patch }; setOwned({ scope, state });
     };
     const fail = (error: unknown) => {
-      after = null; before = null;
+      after = null; before = null;renderedIds=[];projectedVersion.clear();
       publish({ ...empty(), error: true, unavailable: error instanceof ApiClientError && [401, 403, 404].includes(error.status) });
     };
     const validatePage = (page: MessageHistoryPage) => {
@@ -53,14 +56,30 @@ export function useMessageThread(api: MessagingApiContract, id: string, actor?: 
       if (summary.id !== id) throw new Error('Foreign conversation summary');
       for (const value of [summary.headSequence, summary.changeVersion, summary.lastReadSequence, summary.unreadCount])
         parseMessageSequence(value);
+      const refreshIds = renderedIds.filter(key => state.messages.some(message => message.id === key) && projectedVersion.get(key) !== summary.changeVersion);
+      const batches: string[][] = [];
+      for (let offset=0;offset<refreshIds.length;offset+=20) batches.push(refreshIds.slice(offset,offset+20));
+      const refresh = (page: MessageHistoryPage, requested: readonly string[], messages: DirectMessage[]) => {
+        const seenIds = new Set<string>();
+        const projections = page.renderedItems ?? [];
+        for (const message of projections) {
+          if (!requested.includes(message.id) || !messages.some(row => row.id === message.id) || seenIds.has(message.id))
+            throw new Error('Invalid rendered message projection');
+          seenIds.add(message.id);
+        }
+        const result = mergeMessages(id,messages,projections);
+        for (const message of projections) projectedVersion.set(message.id,summary.changeVersion);
+        return result;
+      };
       // One bounded page per iteration, exclusive forward cursors. A send result
       // never advances this cursor; missing messages still arrive through REST.
       const seen = new Set<string>();
       do {
         const boundary = after;
-        const page = await api.history(id, boundary === null ? { limit: 30 } : { after: boundary, limit: 50 }, abort.signal);
+        const requested = batches.shift() ?? [];
+        const page = await api.history(id, { ...(boundary === null ? { limit: 30 } : { after: boundary, limit: 50 }), ...(requested.length ? { renderedIds: requested } : {}) }, abort.signal);
         if (!active()) return;
-        const messages = validatePage(page);
+        const messages = refresh(page,requested,validatePage(page));
         if (page.nextCursor && boundary !== null && (page.nextCursor === boundary || seen.has(page.nextCursor)))
           throw new Error('History cursor did not advance');
         if (boundary === null) before = page.nextCursor;
@@ -75,6 +94,13 @@ export function useMessageThread(api: MessagingApiContract, id: string, actor?: 
         seen.add(page.nextCursor);
         after = page.nextCursor;
       } while (active());
+      // Remaining viewport batches refresh projections only; they never move history/read cursors.
+      for (const requested of batches) {
+        if (!active()) return;
+        const page = await api.history(id,{ ...(after ? {after} : {}),limit:1,renderedIds:requested },abort.signal);
+        if (!active()) return;
+        publish({messages:refresh(page,requested,state.messages)});
+      }
     };
     const reconcile = (): Promise<void> => {
       if (!active()) return Promise.resolve();
@@ -108,7 +134,11 @@ export function useMessageThread(api: MessagingApiContract, id: string, actor?: 
       });
       return working;
     };
-    const scope: Scope = { api, id, actor, reconcile, loadOlder, acceptSent: message => {
+    const scope: Scope = { api, id, actor, reconcile, loadOlder, setRenderedIds: ids => {
+      if (!active() || state.unavailable) return;
+      renderedIds = [...new Set(ids)].filter(key => state.messages.some(message => message.id === key));
+      if (state.summary && renderedIds.some(key => projectedVersion.get(key) !== state.summary!.changeVersion)) void reconcile();
+    }, acceptSent: message => {
       if (!active() || state.unavailable || !state.summary) return;
       try { publish({ messages: mergeMessages(id, state.messages, [message]) }); }
       catch (error) { fail(error); }
@@ -128,6 +158,7 @@ export function useMessageThread(api: MessagingApiContract, id: string, actor?: 
   return { ...(ownsData ? owned.state : empty()),
     reconcile: useCallback(() => currentScope()?.reconcile() ?? Promise.resolve(), [currentScope]),
     loadOlder: useCallback(() => currentScope()?.loadOlder() ?? Promise.resolve(), [currentScope]),
+    setRenderedIds: useCallback((ids: readonly string[]) => currentScope()?.setRenderedIds(ids), [currentScope]),
     acceptSent: useCallback((message: DirectMessage) => currentScope()?.acceptSent(message), [currentScope]),
   };
 }

@@ -64,3 +64,16 @@ it('retains a generic removed-file fallback on reloaded canonical messages witho
  render(<MessageTimeline actor='A' partner='B' loading={false} hasOlder={false} onLoadOlder={vi.fn()} onAtLatestChange={vi.fn()} accessKey='A:room' messages={[{...message('1'),attachments:[],hasRemovedAttachments:true}]}/>);
  expect(screen.getByText('Message 1')).toBeInTheDocument();expect(screen.getByText(attachmentCopy('vi').removed)).toBeInTheDocument();
 });
+
+it('reports only visible attachment rows plus the focused row and deduplicates geometry events',()=>{
+  const changed=vi.fn();
+  const rect=vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(function(this:HTMLElement){const top=this.dataset.messageId==='2'?150:0;return {top,bottom:top+100,left:0,right:100,width:100,height:100,x:0,y:top,toJSON:()=>({})};});
+  const props={actor:'A',partner:'B',loading:false,hasOlder:false,onLoadOlder:vi.fn(),onAtLatestChange:vi.fn(),onRenderedIdsChange:changed};
+  const first={...message('1'),attachments:[{id:'blob',format:'IMAGE' as const,caption:'',alt:''}]};
+  const view=render(<MessageTimeline {...props} messages={[first,message('2')]}/>);
+  expect(changed).toHaveBeenLastCalledWith(['1']);const count=changed.mock.calls.length;
+  fireEvent.scroll(screen.getByRole('log'));expect(changed).toHaveBeenCalledTimes(count);
+  const row=view.container.querySelector('[data-message-id="2"]')!;const button=document.createElement('button');row.append(button);
+  act(()=>button.focus());expect(changed).toHaveBeenLastCalledWith(['1','2']);
+  view.unmount();rect.mockRestore();
+});
