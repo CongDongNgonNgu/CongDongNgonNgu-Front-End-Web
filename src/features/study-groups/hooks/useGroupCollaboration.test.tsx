@@ -379,3 +379,16 @@ it('drops omitted refs when the fresh projection has an unchanged domain version
   await act(() => view.result.current.reconcile());
   expect(view.result.current.texts[0].attachments).toBeUndefined();
 });
+
+it('replaces a retained text projection after another tab removes its attachment without a new text',async()=>{
+  const original={...text('one'),attachments:[{id:'blob',format:'IMAGE' as const,caption:'private',alt:''}]};
+  const source={sync:vi.fn().mockResolvedValueOnce(page([original])).mockResolvedValue(page([],{version:'2',stillVisibleIds:['one'],renderedItems:[{...text('one'),attachments:[],hasRemovedAttachments:true}]})),markRead:vi.fn()};
+  const view=renderHook(()=>useGroupCollaboration({api:source,groupId:'g',actor:'A',enabled:true,onAccessLost:vi.fn()}));await waitFor(()=>expect(view.result.current.texts).toHaveLength(1));
+  await act(()=>view.result.current.reconcile());expect(view.result.current.texts[0]).toMatchObject({body:'one',attachments:[],hasRemovedAttachments:true});
+});
+
+it('rejects a foreign rendered row rather than admitting it through an incremental projection',async()=>{
+ const source={sync:vi.fn().mockResolvedValueOnce(page([text('one')])).mockResolvedValue(page([],{stillVisibleIds:['one'],renderedItems:[text('foreign')]})),markRead:vi.fn()};
+ const view=renderHook(()=>useGroupCollaboration({api:source,groupId:'g',actor:'A',enabled:true,onAccessLost:vi.fn()}));await waitFor(()=>expect(view.result.current.texts).toHaveLength(1));await act(()=>view.result.current.reconcile());
+ expect(view.result.current.error).toBeTruthy();expect(view.result.current.texts.map(row=>row.id)).toEqual(['one']);
+});

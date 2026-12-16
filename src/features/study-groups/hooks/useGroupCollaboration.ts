@@ -167,6 +167,14 @@ export function useGroupCollaboration({
               .filter((x) => visible.has(x.id))
               .map((x) => [x.id, { ...x, hidden: hidden.has(x.id) }]),
           );
+          const refreshed = result.renderedItems ?? [];
+          const seenRendered = new Set<string>();
+          for (const text of refreshed) {
+            const prior = previous.texts.find(row => row.id === text.id);
+            if (!prior || !visible.has(text.id) || seenRendered.has(text.id) || prior.sequence !== text.sequence || prior.body !== text.body || prior.author.userId !== text.author.userId || prior.createdAt !== text.createdAt)
+              throw new Error('Invalid rendered group projection');
+            seenRendered.add(text.id);items.set(text.id,text);
+          }
           for (const text of result.items) {
             if (!text.sequence || parseMessageSequence(text.sequence) === 0n)
               throw new Error("Invalid group sequence");

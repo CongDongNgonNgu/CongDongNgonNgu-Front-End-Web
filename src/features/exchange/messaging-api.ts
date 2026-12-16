@@ -24,6 +24,7 @@ export class MessagingApi implements MessagingApiContract, MessageContextApi {
     const params = new URLSearchParams({ limit: String(input.limit ?? 30) });
     if (input.before !== undefined) params.set('before', input.before);
     if (input.after !== undefined) params.set('after', input.after);
+    if (input.renderedIds?.length) params.set('renderedIds', input.renderedIds.join(','));
     return this.auth.requestProtected(path(id) + '/messages?' + params, cancellation(signal));
   }
   send(id: string, input: SendMessageInput, signal?: AbortSignal): Promise<DirectMessage> {

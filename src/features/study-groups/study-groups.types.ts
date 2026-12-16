@@ -69,6 +69,7 @@ export interface GroupSyncInput {
   limit?: number;
 }
 export interface GroupSyncPage {
+  renderedItems?: GroupText[];
   groupRole: GroupRole;
   groupStatus: "ACTIVE";
   items: GroupText[];

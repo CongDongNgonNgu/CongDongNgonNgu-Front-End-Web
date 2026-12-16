@@ -54,6 +54,7 @@ export function ConversationPanel({ api, id, actor, actorName, streamAuth, strea
       </header>
       {stream !== 'connected' && <p className={styles.status} role='status'>{t(stream === 'connecting' ? 'exchange.messaging.connecting' : stream === 'unavailable' ? 'exchange.messaging.unavailable' : stream === 'offline' ? 'exchange.messaging.updatesInterrupted' : 'exchange.messaging.reconnecting')}</p>}
       <MessageTimeline messages={thread.messages} actor={actor} partner={thread.summary.partner.displayName}
+        onRenderedIdsChange={thread.setRenderedIds}
         accessKey={JSON.stringify([actor,id,thread.summary.partner.userId])}
         attachmentRemoval={{enabled:Boolean(attachments?.enabled&&enabled),api:attachments?.api,onRemoved:thread.reconcile}}
         contextQueue={contextQueue}

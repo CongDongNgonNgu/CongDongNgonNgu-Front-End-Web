@@ -28,8 +28,9 @@ export interface DirectMessage {
   context?: MessageContextCard | null;
   attachments?: AttachmentReference[];
 }
-export interface MessageHistoryInput { limit?: number; before?: string; after?: string }
+export interface MessageHistoryInput { renderedIds?: string[]; limit?: number; before?: string; after?: string }
 export interface MessageHistoryPage {
+  renderedItems?: DirectMessage[];
   items: DirectMessage[];
   nextCursor: string | null;
   beforeCursor: string;
