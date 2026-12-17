@@ -29,5 +29,5 @@ export function useAttachmentPreview({attachment,api=attachmentApi,allowed,authe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[identity,api]);
   const visible=current()&&state.identity===identity&&allowed&&!!accessKey;
-  return{url:visible?state.url:undefined,kind:state.kind,loading:visible&&state.loading,error:visible&&state.error,loadContent:()=>load('content')};
+  return{url:visible?state.url:undefined,kind:state.kind,loading:visible&&state.loading,error:visible&&state.error,loadContent:()=>load('content'),retry:()=>load(state.kind)};
 }
