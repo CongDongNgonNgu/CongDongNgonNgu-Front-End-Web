@@ -216,16 +216,14 @@ export class AuthApi {
     if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
     if (method !== 'GET' && method !== 'HEAD') {
       const base = resolveApiBaseUrl(import.meta.env.VITE_API_BASE_URL);
-      const crossOrigin = new URL(base, window.location.origin).origin !== window.location.origin;
-      // Re-read for each mutation: refresh rotates the API-host CSRF cookie.
-      // Never fall back to an apex cookie when the API is on another origin.
+      const sameOriginCookie = sameOriginCsrfToken(base);
       const needsSessionCsrf = path === '/auth/refresh' || path === '/auth/logout' ||
         path === '/auth/logout-all' || headers.has('Authorization');
-      const csrf = crossOrigin && needsSessionCsrf
+      const csrf = sameOriginCookie === undefined && needsSessionCsrf
         ? (await apiClient.request<{ csrfToken: string | null }>('/auth/csrf', {
           credentials: 'include', cache: 'no-store',
         })).csrfToken
-        : crossOrigin ? null : readCookie('cdn_csrf');
+        : sameOriginCookie === undefined ? null : sameOriginCookie;
       headers.delete('X-CSRF-Token');
       if (csrf) headers.set('X-CSRF-Token', csrf);
     }
@@ -245,6 +243,13 @@ function jsonRequest(method: string, input: JsonValue): RequestInit {
     method,
     body: JSON.stringify(input),
   };
+}
+
+/** Undefined means another API origin: callers must use that API's token,
+ * never an apex cookie. Same-origin requests re-read the double-submit cookie. */
+export function sameOriginCsrfToken(baseUrl: string): string | null | undefined {
+  if (new URL(baseUrl, window.location.origin).origin !== window.location.origin) return undefined;
+  return readCookie('cdn_csrf');
 }
 
 function readCookie(name: string): string | null {

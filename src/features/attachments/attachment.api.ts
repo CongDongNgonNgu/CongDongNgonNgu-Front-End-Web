@@ -1,4 +1,4 @@
-import { authApi, type AuthApi } from '../auth/auth-api';
+import { authApi, sameOriginCsrfToken, type AuthApi } from '../auth/auth-api';
 import { ApiClientError, resolveApiBaseUrl } from '../../services/api-client';
 import type { AttachmentApiPort, AttachmentDraft, AttachmentInitiation, AttachmentReadApiPort } from './attachment.types';
 
@@ -26,11 +26,14 @@ export class AttachmentApi implements AttachmentApiPort,AttachmentReadApiPort {
     if(!canContinue())throw new DOMException('Attachment context changed','AbortError');
     const token=this.client.getAccessToken();
     if(!token)throw new ApiClientError('Authentication required',401,'AUTH_SESSION_EXPIRED');
-    const csrf = await this.client.requestProtected<{csrfToken:string|null}>('/auth/csrf',{signal,cache:'no-store'});
+    const base = resolveApiBaseUrl(this.options.baseUrl ?? import.meta.env.VITE_API_BASE_URL);
+    const sameOriginCookie = sameOriginCsrfToken(base);
+    const csrfToken = sameOriginCookie === undefined
+      ? (await this.client.requestProtected<{csrfToken:string|null}>('/auth/csrf',{signal,cache:'no-store'})).csrfToken
+      : await Promise.resolve(sameOriginCookie);
     signal.throwIfAborted();
     if(!canContinue())throw new DOMException('Attachment context changed','AbortError');
     if(this.client.getAccessToken()!==token)throw new DOMException('Attachment session changed','AbortError');
-    const base = resolveApiBaseUrl(this.options.baseUrl ?? import.meta.env.VITE_API_BASE_URL);
     return new Promise((resolve,reject) => {
       const xhr = this.options.xhrFactory?.() ?? new XMLHttpRequest();
       let settled = false;
@@ -45,7 +48,7 @@ export class AttachmentApi implements AttachmentApiPort,AttachmentReadApiPort {
       xhr.withCredentials = true; xhr.timeout = 60000;
       xhr.setRequestHeader('Accept','application/json');xhr.setRequestHeader('Content-Type',file.type);
       xhr.setRequestHeader('Authorization','Bearer '+token);
-      if (csrf.csrfToken) xhr.setRequestHeader('X-CSRF-Token',csrf.csrfToken);
+      if (csrfToken) xhr.setRequestHeader('X-CSRF-Token',csrfToken);
       xhr.upload.onprogress = event => {
         if (!settled && !signal.aborted && Number.isFinite(event.loaded)) {
           try { onProgress(Math.max(0,Math.min(file.size,Math.floor(event.loaded)))); } catch { /* Feedback cannot replace the transport result. */ }
