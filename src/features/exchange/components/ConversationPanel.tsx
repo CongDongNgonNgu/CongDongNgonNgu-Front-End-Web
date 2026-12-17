@@ -32,7 +32,8 @@ export function ConversationPanel({ api, id, actor, actorName, streamAuth, strea
   const enabled = !!thread.summary && !thread.error && !thread.unavailable;
   const attachmentComposer = useAttachmentComposer({ ...attachments, actorKey: actor,
     scope: { kind: 'DIRECT_MESSAGE', conversationId: id },
-    enabled: Boolean(attachments?.enabled && enabled), contextKey: String(thread.unavailable) });
+    // Transient history errors suspend the UI without retiring its local files.
+    enabled: Boolean(attachments?.enabled && thread.summary && !thread.unavailable), contextKey: String(thread.unavailable) });
   const composer = useMessageComposer(api, id, actor, enabled, thread.acceptSent,
     { readyIds: attachmentComposer.readyIds, canSubmit: attachmentComposer.canSubmit, onBound: attachmentComposer.reset }, thread.unavailable);
   const stream = useMessageStream({ auth: streamAuth, client: streamClient, conversationId: id, actor,
