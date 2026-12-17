@@ -14,7 +14,7 @@ export function useAttachmentPreview({attachment,api=attachmentApi,allowed,authe
     clear();const controller=new AbortController();active.current=controller;
     setState({identity,kind,loading:true,error:false});
     try{
-      const blob=await api.read(attachment.id,kind,controller.signal,authenticated);
+      const blob=await api.read(attachment.id,kind,controller.signal,authenticated,attachment.format);
       if(controller.signal.aborted||!current()||active.current!==controller)return;
       url.current=URL.createObjectURL(blob);setState({identity,kind,url:url.current,loading:false,error:false});
     }catch{

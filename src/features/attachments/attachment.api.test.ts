@@ -25,7 +25,7 @@ describe('attachment API adapter', () => {
   });
 });
 
-it('never retries an invalid supplied identity as anonymous and uses only canonical blob routes',async()=>{const fetcher=vi.fn().mockResolvedValue(new Response('{}',{status:401})),client={requestProtected:vi.fn(),getAccessToken:()=> 'invalid'};const api=new AttachmentApi(client as never,{fetcher,baseUrl:'/api/v1'});await expect(api.read(id,'content',new AbortController().signal,true)).rejects.toMatchObject({status:401});expect(fetcher).toHaveBeenCalledTimes(1);expect(new Headers(fetcher.mock.calls[0][1].headers).get('Authorization')).toBe('Bearer invalid');const absent=new AttachmentApi({...client,getAccessToken:()=>null} as never,{fetcher});await expect(absent.read(id,'content',new AbortController().signal,true)).rejects.toMatchObject({status:401});expect(fetcher).toHaveBeenCalledTimes(1);});
+it('never retries an invalid supplied identity as anonymous and uses only canonical blob routes',async()=>{const fetcher=vi.fn().mockResolvedValue(new Response('{}',{status:401})),client={requestProtected:vi.fn(),getAccessToken:()=> 'invalid'};const api=new AttachmentApi(client as never,{fetcher,baseUrl:'/api/v1'});await expect(api.read(id,'content',new AbortController().signal,true,'TEXT')).rejects.toMatchObject({status:401});expect(fetcher).toHaveBeenCalledTimes(1);expect(new Headers(fetcher.mock.calls[0][1].headers).get('Authorization')).toBe('Bearer invalid');const absent=new AttachmentApi({...client,getAccessToken:()=>null} as never,{fetcher});await expect(absent.read(id,'content',new AbortController().signal,true,'TEXT')).rejects.toMatchObject({status:401});expect(fetcher).toHaveBeenCalledTimes(1);});
 
 it('checks the original UI context after CSRF before reading a changed token or dispatching XHR',async()=>{let finish!:(v:unknown)=>void,current=true;const getAccessToken=vi.fn(()=> 'new-account-token'),xhrFactory=vi.fn();const client={requestProtected:vi.fn(()=>new Promise(r=>{finish=r;})),getAccessToken};const api=new AttachmentApi(client as never,{xhrFactory,baseUrl:'https://api.example.test/api/v1'});const pending=api.upload(id,new File(['x'],'a.txt',{type:'text/plain'}),new AbortController().signal,vi.fn(),()=>current);current=false;finish({csrfToken:'csrf'});await expect(pending).rejects.toMatchObject({name:'AbortError'});expect(getAccessToken).toHaveBeenCalledTimes(1);expect(xhrFactory).not.toHaveBeenCalled();});
 
@@ -61,4 +61,36 @@ it('uses the API-origin CSRF token instead of an apex cookie for cross-origin up
  expect(xhr.setRequestHeader).toHaveBeenCalledWith('X-CSRF-Token','api-origin-csrf');
  expect(xhr.setRequestHeader).not.toHaveBeenCalledWith('X-CSRF-Token','apex-cookie-must-not-be-sent');
  (xhr as unknown as {onload:()=>void}).onload();await expect(pending).resolves.toEqual({state:'PENDING'});
+});
+
+
+describe('attachment response contract',()=>{
+  it.each([
+    ['TEXT','content','application/octet-stream'],
+    ['IMAGE','content','image/webp'],
+    ['IMAGE','preview','image/webp'],
+    ['VIDEO','content','video/mp4'],
+    ['VIDEO','preview','image/jpeg'],
+  ] as const)('accepts %s %s only with its canonical MIME',async(format,variant,mime)=>{
+    const fetcher=vi.fn().mockResolvedValue(new Response('synthetic',{headers:{'Content-Type':mime+'; charset=utf-8'}}));
+    const api=new AttachmentApi({getAccessToken:()=>null,requestProtected:vi.fn()} as never,{fetcher,baseUrl:'/api/v1'});
+    const blob=await api.read(id,variant,new AbortController().signal,false,format);
+    expect(blob.size).toBe(9);expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher.mock.calls[0][1]).toMatchObject({credentials:'omit',cache:'no-store',redirect:'error'});
+  });
+  it.each([
+    ['TEXT','content','text/plain'],['TEXT','preview','application/octet-stream'],
+    ['IMAGE','content','application/octet-stream'],['IMAGE','preview','image/jpeg'],
+    ['VIDEO','content','image/webp'],['VIDEO','preview','video/mp4'],
+  ] as const)('rejects mismatched %s %s MIME %s',async(format,variant,mime)=>{
+    const response=new Response('synthetic',{headers:{'Content-Type':mime}}),body=vi.spyOn(response,'blob');
+    const api=new AttachmentApi({getAccessToken:()=>null,requestProtected:vi.fn()} as never,{fetcher:vi.fn().mockResolvedValue(response)});
+    await expect(api.read(id,variant,new AbortController().signal,false,format)).rejects.toMatchObject({status:415,code:'ATTACHMENT_TYPE_MISMATCH'});
+    expect(body).not.toHaveBeenCalled();
+  });
+  it.each([65536,65537])('enforces the TEXT byte ceiling for %i bytes',async(size)=>{
+    const api=new AttachmentApi({getAccessToken:()=>null,requestProtected:vi.fn()} as never,{fetcher:vi.fn().mockResolvedValue(new Response(new Uint8Array(size),{headers:{'Content-Type':'application/octet-stream'}}))});
+    const result=api.read(id,'content',new AbortController().signal,false,'TEXT');
+    if(size===65536)expect((await result).size).toBe(size);else await expect(result).rejects.toMatchObject({status:413,code:'ATTACHMENT_LIMIT_EXCEEDED'});
+  });
 });

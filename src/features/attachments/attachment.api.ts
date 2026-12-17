@@ -1,19 +1,20 @@
 import { authApi, sameOriginCsrfToken, type AuthApi } from '../auth/auth-api';
 import { ApiClientError, resolveApiBaseUrl } from '../../services/api-client';
-import type { AttachmentApiPort, AttachmentDraft, AttachmentInitiation, AttachmentReadApiPort } from './attachment.types';
+import type { AttachmentApiPort, AttachmentDraft, AttachmentInitiation, AttachmentReadApiPort, AttachmentFormat } from './attachment.types';
 
 export class AttachmentApi implements AttachmentApiPort,AttachmentReadApiPort {
   constructor(private readonly client: Pick<AuthApi,'requestProtected'|'getAccessToken'> = authApi, private readonly options: { xhrFactory?: () => XMLHttpRequest; baseUrl?: string; fetcher?:typeof fetch } = {}) {}
-  async read(id:string,variant:'content'|'preview',signal:AbortSignal,authenticated:boolean):Promise<Blob> {
+  async read(id:string,variant:'content'|'preview',signal:AbortSignal,authenticated:boolean,format:AttachmentFormat):Promise<Blob> {
     signal.throwIfAborted();const headers=new Headers();
     if(authenticated){const token=this.client.getAccessToken();if(!token)throw new ApiClientError('Authentication required',401,'AUTH_SESSION_EXPIRED');headers.set('Authorization','Bearer '+token);}
     const base=resolveApiBaseUrl(this.options.baseUrl??import.meta.env.VITE_API_BASE_URL);
     const response=await(this.options.fetcher??fetch)(base+'/attachments/'+encodeURIComponent(id)+'/'+variant,{method:'GET',headers,signal,cache:'no-store',credentials:authenticated?'include':'omit',redirect:'error'});
     if(!response.ok)throw new ApiClientError('Attachment unavailable',response.status,'ATTACHMENT_UNAVAILABLE');
     const type=(response.headers.get('content-type')??'').split(';')[0].trim().toLowerCase();
-    if(!['image/webp','image/jpeg','video/mp4','text/plain'].includes(type))throw new ApiClientError('Unsupported attachment response',415,'ATTACHMENT_TYPE_MISMATCH');
+    const expectedType=format==='TEXT'?(variant==='content'?'application/octet-stream':null):format==='IMAGE'?'image/webp':variant==='preview'?'image/jpeg':'video/mp4';
+    if(!expectedType||type!==expectedType)throw new ApiClientError('Unsupported attachment response',415,'ATTACHMENT_TYPE_MISMATCH');
     const blob=await response.blob();signal.throwIfAborted();
-    if(blob.size>(variant==='preview'?262144:4194304))throw new ApiClientError('Attachment response too large',413,'ATTACHMENT_LIMIT_EXCEEDED');
+    if(blob.size>(format==='TEXT'?65536:variant==='preview'?262144:4194304))throw new ApiClientError('Attachment response too large',413,'ATTACHMENT_LIMIT_EXCEEDED');
     return blob;
   }
   initiate(input: AttachmentInitiation, signal: AbortSignal) { return this.client.requestProtected<AttachmentDraft>('/attachments', {method:'POST',body:JSON.stringify(input),signal}); }

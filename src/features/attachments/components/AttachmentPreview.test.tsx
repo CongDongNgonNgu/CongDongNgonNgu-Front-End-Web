@@ -14,7 +14,7 @@ it('shows media/alt/caption only after current read succeeds, then clears all on
   rerender(<AttachmentPreview {...props} allowed={false} accessKey='u2:parent'/>);expect(screen.queryByText('private caption')).not.toBeInTheDocument();expect(screen.queryByRole('img')).not.toBeInTheDocument();expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:reader');
 });
 it('never renders text file bytes inline; explicit content read offers a generated safe download',async()=>{
-  const user=userEvent.setup(),api:AttachmentReadApiPort={read:vi.fn().mockResolvedValue(new Blob(['SECRET_FILE_BYTES'],{type:'text/plain'}))};
+  const user=userEvent.setup(),api:AttachmentReadApiPort={read:vi.fn().mockResolvedValue(new Blob(['SECRET_FILE_BYTES'],{type:'application/octet-stream'}))};
   render(<AttachmentPreview attachment={{...attachment,format:'TEXT'}} api={api} allowed authenticated={false} accessKey='currently-public-parent'/>);expect(api.read).not.toHaveBeenCalled();
-  await user.click(screen.getByRole('button',{name:'Xem tệp'}));await waitFor(()=>expect(screen.getByRole('link',{name:'Tải tệp văn bản'})).toHaveAttribute('download','attachment.txt'));expect(screen.queryByText('SECRET_FILE_BYTES')).not.toBeInTheDocument();expect(api.read).toHaveBeenCalledWith('a1','content',expect.any(AbortSignal),false);
+  await user.click(screen.getByRole('button',{name:'Xem tệp'}));await waitFor(()=>expect(screen.getByRole('link',{name:'Tải tệp văn bản'})).toHaveAttribute('download','attachment.txt'));expect(screen.queryByText('SECRET_FILE_BYTES')).not.toBeInTheDocument();expect(api.read).toHaveBeenCalledWith('a1','content',expect.any(AbortSignal),false,'TEXT');
 });
