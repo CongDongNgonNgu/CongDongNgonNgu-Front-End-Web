@@ -26,7 +26,7 @@ export interface AttachmentApiPort {
 }
 export interface AttachmentReference { id:string; format:AttachmentFormat; caption:string; alt:string; }
 export interface AttachmentReadApiPort {
-  read(id:string,variant:'content'|'preview',signal:AbortSignal,authenticated:boolean):Promise<Blob>;
+  read(id:string,variant:'content'|'preview',signal:AbortSignal,authenticated:boolean,format:AttachmentFormat):Promise<Blob>;
 }
 export type AttachmentPhase = 'queued' | 'uploading' | 'pending' | 'ready' | 'error' | 'cancelled';
 export type AttachmentError = 'type' | 'size' | 'name' | 'count' | 'video-count' | 'total-size' | 'unavailable' | 'auth' | 'rate' | 'invalid' | 'failed';

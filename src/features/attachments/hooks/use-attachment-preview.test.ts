@@ -8,7 +8,7 @@ afterEach(cleanup);
 it('loads only explicitly allowed current parent references and purges blob on access changes',async()=>{
   const api:AttachmentReadApiPort={read:vi.fn().mockResolvedValue(new Blob(['x'],{type:'image/webp'}))};
   const {result,rerender}=renderHook(({allowed,accessKey})=>useAttachmentPreview({attachment:reference,api,allowed,authenticated:true,accessKey}),{initialProps:{allowed:true,accessKey:'u1:parent1'}});
-  await waitFor(()=>expect(result.current.url).toBe('blob:private'));expect(api.read).toHaveBeenCalledWith('a1','preview',expect.any(AbortSignal),true);
+  await waitFor(()=>expect(result.current.url).toBe('blob:private'));expect(api.read).toHaveBeenCalledWith('a1','preview',expect.any(AbortSignal),true,'IMAGE');
   rerender({allowed:false,accessKey:'u2:parent1'});expect(result.current.url).toBeUndefined();expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:private');
 });
 it('does not auto-read TXT or denied refs; stale blob completion never creates an object URL',async()=>{
