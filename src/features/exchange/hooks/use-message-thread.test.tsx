@@ -171,3 +171,22 @@ it('aborts a rendered refresh on account change and ignores both its late result
   view.rerender({actor:'B'});expect(signal.aborted).toBe(true);await waitFor(()=>expect(view.result.current.messages[0]?.id).toBe('message-2'));
   await act(async()=>finish(page(['99'])));act(()=>retired(['message-1']));expect(view.result.current.messages.map(row=>row.id)).toEqual(['message-2']);
 });
+
+it.each([
+  ['get', new TypeError('offline')],
+  ['history', new TypeError('offline')],
+  ['get', new ApiClientError('temporarily unavailable',503,'HTTP_503')],
+  ['history', new ApiClientError('rate limited',429,'HTTP_429')],
+] as const)('retains authorized history and its cursor after transient %s failure',async(method,error)=>{
+  const source=api(),view=renderHook(()=>useMessageThread(source,'room','actor'));
+  await waitFor(()=>expect(view.result.current.messages).toHaveLength(1));
+  vi.mocked(source[method]).mockRejectedValueOnce(error);
+  await act(()=>view.result.current.reconcile());
+  expect(view.result.current.error).toBe(true);
+  expect(view.result.current.unavailable).toBe(false);
+  expect(view.result.current.summary?.id).toBe('room');
+  expect(view.result.current.messages.map(row=>row.id)).toEqual(['message-1']);
+  await act(()=>view.result.current.reconcile());
+  expect(view.result.current.error).toBe(false);
+  expect(source.history).toHaveBeenLastCalledWith('room',{after:'tail',limit:50},expect.any(AbortSignal));
+});

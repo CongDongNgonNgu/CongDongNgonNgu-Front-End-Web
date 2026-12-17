@@ -42,6 +42,12 @@ export function useMessageThread(api: MessagingApiContract, id: string, actor?: 
       state = { ...state, ...patch }; setOwned({ scope, state });
     };
     const fail = (error: unknown) => {
+      // A transport interruption is not an access-generation change. Keep the
+      // last authorized scope mounted, but disable interaction until reconciled.
+      if (error instanceof TypeError || (error instanceof ApiClientError &&
+        ([408, 429].includes(error.status) || error.status >= 500))) {
+        publish({ error: true }); return;
+      }
       after = null; before = null;renderedIds=[];projectedVersion.clear();
       publish({ ...empty(), error: true, unavailable: error instanceof ApiClientError && [401, 403, 404].includes(error.status) });
     };
