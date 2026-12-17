@@ -59,7 +59,9 @@ it('ignores an old parent acknowledgement after actor ownership changes',async()
 
 it('purges editor data when the upload itself loses authorization and cannot save retained IDs',async()=>{
  const p=setup({upload:vi.fn(async()=>{throw new ApiClientError('opaque',401,'AUTH_SESSION_EXPIRED');})}),view=render(<CommunityPostEditor {...p}/>);await screen.findByText(ids[0]+'.txt');
+ await waitFor(()=>expect(view.container.querySelector('input[type=file]')).toBeEnabled());
  fireEvent.change(view.container.querySelector('input[type=file]')!,{target:{files:[new File(['hello'],'new.txt',{type:'text/plain'})]}});
+ await waitFor(()=>expect(p.media.upload).toHaveBeenCalledOnce());
  await waitFor(()=>expect(screen.getByRole('textbox',{name:translate('vi','community.detail.content')})).toHaveValue(''));expect(screen.getByRole('button',{name:save})).toBeDisabled();expect(screen.queryByText(ids[0]+'.txt')).not.toBeInTheDocument();expect(p.api.updatePost).not.toHaveBeenCalled();
 });
 
