@@ -7,7 +7,7 @@ import styles from './AttachmentPreview.module.css';
 export function AttachmentPreview(props:AttachmentPreviewOptions){
   const {locale}=useUiLocale(),copy=attachmentCopy(locale),view=useAttachmentPreview(props);
   if(!props.allowed||!props.accessKey)return null;
-  if(view.error)return <p className={styles.error} role='status'>{copy.readError}</p>;
+  if(view.error)return <div className={styles.preview}><p className={styles.error} role='status'>{copy.readError}</p><Button variant='secondary' size='sm' onClick={()=>{void view.retry();}}>{copy.retry}</Button></div>;
   return <figure className={styles.preview}>
     {view.loading&&<p role='status'>{copy.loading}</p>}
     {view.url&&(props.attachment.format==='IMAGE'||view.kind==='preview')&&<img src={view.url} alt={props.attachment.alt||copy.preview}/>}
