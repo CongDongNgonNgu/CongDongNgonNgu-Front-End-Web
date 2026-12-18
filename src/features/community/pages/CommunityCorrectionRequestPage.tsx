@@ -1,3 +1,6 @@
+import { attachmentCapabilities } from '../../attachments/attachment-capabilities';
+import { AttachmentComposer } from '../../attachments';
+import { useRequestAttachments, type RequestAttachmentOptions } from '../hooks/use-request-attachments';
 import { useUiLocale } from '../../ui-locale/UiLocaleProvider';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -30,13 +33,15 @@ import styles from './CommunityRequestPage.module.css';
 interface CommunityCorrectionRequestPageProps {
   api?: CommunityRequestApi;
   catalogApi?: CommunityLanguageCatalogApi;
+  attachments?: RequestAttachmentOptions;
 }
 
 export function CommunityCorrectionRequestPage({
   api = correctionsApi,
   catalogApi = languageApi,
+  attachments = attachmentCapabilities,
 }: CommunityCorrectionRequestPageProps) {
-  const { status } = useAuth();
+  const { status, user } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -48,17 +53,19 @@ export function CommunityCorrectionRequestPage({
 
   if (status === 'loading') return <RequestAccessLoadingState />;
   if (status !== 'authenticated') return <RequestRedirectingState />;
-  return <CommunityCorrectionRequestPageView api={api} catalogApi={catalogApi} />;
+  return <CommunityCorrectionRequestPageView key={user?.id ?? ''} api={api} catalogApi={catalogApi} actorKey={user?.id ?? null} attachments={attachments} />;
 }
 
 export interface CommunityCorrectionRequestPageViewProps {
   api: CommunityRequestApi;
   catalogApi: CommunityLanguageCatalogApi;
+  actorKey?: string | null;
+  attachments?: RequestAttachmentOptions;
 }
 
 export function CommunityCorrectionRequestPageView({
   api,
-  catalogApi,
+  catalogApi, actorKey = null, attachments,
 }: CommunityCorrectionRequestPageViewProps) {
   const { t, locale, formatNumber } = useUiLocale();
   const navigate = useNavigate();
@@ -77,6 +84,9 @@ export function CommunityCorrectionRequestPageView({
   const [errors, setErrors] = useState<CorrectionRequestValidationErrors>({});
   const [submitError, setSubmitError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const attachmentState = useRequestAttachments({ api, actorKey, attachments, postType: 'CORRECTION_REQUEST', languageCode: input.languageCode, visibility: input.visibility, languages });
+  const attachmentComposer = attachmentState.composer;
+  useEffect(() => { setIsSubmitting(false); setSubmitError(''); }, [attachmentState.ownerKey]);
 
   const loadLanguages = useCallback(async () => {
     setLanguagesLoading(true);
@@ -112,21 +122,25 @@ export function CommunityCorrectionRequestPageView({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (isSubmitting) return;
+    if (isSubmitting || !attachmentComposer.canSubmit) return;
     const nextErrors = validateCorrectionRequestInput(input, locale);
     setErrors(nextErrors);
     setSubmitError('');
     if (Object.keys(nextErrors).length > 0) return;
 
+    const isCurrent = attachmentState.capture();
     setIsSubmitting(true);
     try {
-      const response = await api.createCorrectionRequest(buildCorrectionRequestPayload(input));
+      const response = await api.createCorrectionRequest(buildCorrectionRequestPayload(input, attachmentComposer.readyIds));
       if (!response.post?.id) throw new Error('CORRECTION_POST_ID_MISSING');
+      if (!isCurrent()) return;
+      attachmentComposer.reset();
       navigate('/community/posts/' + encodeURIComponent(response.post.id));
     } catch (error) {
+      if (!isCurrent()) return;
       setSubmitError(communityRequestErrorMessage(error, 'correction', locale));
     } finally {
-      setIsSubmitting(false);
+      if (isCurrent()) setIsSubmitting(false);
     }
   }
 
@@ -163,6 +177,7 @@ export function CommunityCorrectionRequestPageView({
         <h2 id='community-request-form-heading' className={styles.visuallyHidden}>{t("community.posts.submit.a.sentence.for.feedback")}</h2>
 
         <form className={styles.form} onSubmit={submit} noValidate>
+          <fieldset className={styles.submissionFields} disabled={isSubmitting}>
           {languagesError ? <CatalogError onRetry={() => void loadLanguages()} /> : null}
 
           <TargetLanguageSelect
@@ -206,17 +221,19 @@ export function CommunityCorrectionRequestPageView({
             onChange={(field, value) => update(field, value)}
           />
 
+          <AttachmentComposer composer={attachmentComposer} disabled={isSubmitting} />
           {submitError ? <p className={styles.submitError} role='alert'>{submitError}</p> : null}
           <p className={styles.submitStatus} aria-live='polite' aria-atomic='true'>
             {isSubmitting ? t("community.posts.sending.your.request") : ''}
           </p>
 
           <div className={[styles.formActions, styles.formActionsCorrection].join(' ')}>
-            <Button type='submit' loading={isSubmitting}>{t("community.posts.send.correction.request")}</Button>
+            <Button type='submit' loading={isSubmitting} disabled={!attachmentComposer.canSubmit}>{t("community.posts.send.correction.request")}</Button>
             <Link className={styles.cancelLink} to='/community'>{t("community.posts.cancel")}</Link>
             <span className={styles.actionReassurance}>
               {t("community.posts.follow.the.noncommercial.learning.community.guidelines")}</span>
           </div>
+          </fieldset>
         </form>
       </div>
     </CommunityRequestPageLayout>

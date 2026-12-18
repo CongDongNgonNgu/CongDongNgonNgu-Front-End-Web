@@ -24,13 +24,14 @@ export class MessagingApi implements MessagingApiContract, MessageContextApi {
     const params = new URLSearchParams({ limit: String(input.limit ?? 30) });
     if (input.before !== undefined) params.set('before', input.before);
     if (input.after !== undefined) params.set('after', input.after);
+    if (input.renderedIds?.length) params.set('renderedIds', input.renderedIds.join(','));
     return this.auth.requestProtected(path(id) + '/messages?' + params, cancellation(signal));
   }
   send(id: string, input: SendMessageInput, signal?: AbortSignal): Promise<DirectMessage> {
     // Construct the allowed body explicitly: sender and sequence are server-owned.
     return this.auth.requestProtected(path(id) + '/messages', { ...cancellation(signal), method: 'POST',
       body: JSON.stringify({ clientMessageId: input.clientMessageId, text: input.text,
-        contextType: input.contextType, contextId: input.contextId }) });
+        contextType: input.contextType, contextId: input.contextId, attachmentIds: input.attachmentIds }) });
   }
   context(id: string, messageId: string, signal?: AbortSignal): Promise<MessageContextProjection> {
     return this.auth.requestProtected(path(id) + '/messages/' + encodeURIComponent(messageId) + '/context', cancellation(signal));

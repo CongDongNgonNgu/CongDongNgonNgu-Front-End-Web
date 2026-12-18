@@ -19,6 +19,22 @@ type RefreshResponse = Pick<AuthSession, 'accessToken' | 'expiresIn'> &
 
 export class AuthApi {
   private accessToken: string | null = null;
+  private userId: string | null = null;
+  private identityEpoch = 0;
+
+  private retireIdentity(): number {
+    ++this.identityEpoch;
+    this.accessToken = null;
+    this.userId = null;
+    this.refreshPromise = null;
+    return this.identityEpoch;
+  }
+
+  private assertCurrent(epoch: number | undefined, signal?: AbortSignal | null): void {
+    signal?.throwIfAborted();
+    if (epoch !== undefined && epoch !== this.identityEpoch)
+      throw new ApiClientError('Session expired', 401, 'AUTH_SESSION_EXPIRED');
+  }
   private refreshPromise: Promise<AuthSession | null> | null = null;
 
   async bootstrap(): Promise<AuthUser | null> {
@@ -26,7 +42,6 @@ export class AuthApi {
       const session = await this.refreshAccess();
       return session.user;
     } catch {
-      this.accessToken = null;
       return null;
     }
   }
@@ -53,8 +68,11 @@ export class AuthApi {
   }
 
   async login(input: { email: string; password: string }): Promise<AuthSession> {
-    const session = await this.request<AuthSession>('/auth/login', jsonRequest('POST', input));
+    const epoch = this.retireIdentity();
+    const session = await this.request<AuthSession>('/auth/login', jsonRequest('POST', input), epoch);
+    this.assertCurrent(epoch);
     this.accessToken = session.accessToken;
+    this.userId = session.user.id;
     return session;
   }
 
@@ -113,33 +131,49 @@ export class AuthApi {
   }
 
   async logout(): Promise<void> {
+    const headers = new Headers();
+    if (this.accessToken) headers.set('Authorization', 'Bearer ' + this.accessToken);
+    const epoch = this.retireIdentity();
     try {
-      await this.requestWithAuth<SimpleAuthResult>('/auth/logout', { method: 'POST' }, false);
-    } finally {
-      this.accessToken = null;
+      await this.request<SimpleAuthResult>('/auth/logout', { method: 'POST', headers }, epoch);
+    } catch (error) {
+      if (this.identityEpoch === epoch) throw error;
     }
   }
 
   async refreshAccess(): Promise<AuthSession> {
     if (this.refreshPromise) {
+      const epoch = this.identityEpoch;
       const existing = await this.refreshPromise;
+      this.assertCurrent(epoch);
       if (!existing) throw new ApiClientError('Session expired', 401, 'AUTH_SESSION_EXPIRED');
       return existing;
     }
-    this.refreshPromise = this.request<RefreshResponse>('/auth/refresh', { method: 'POST' })
+    const epoch = this.identityEpoch;
+    const refresh = this.request<RefreshResponse>('/auth/refresh', { method: 'POST' }, epoch)
       .then(async (session) => {
+        // Hydrate using the candidate token without publishing it to other callers.
+        const user = session.user ?? await this.request<AuthUser>('/auth/me', {
+          headers: { Authorization: 'Bearer ' + session.accessToken },
+        }, epoch);
+        this.assertCurrent(epoch);
+        if (this.userId !== null && this.userId !== user.id) {
+          this.retireIdentity();
+          throw new ApiClientError('Session expired', 401, 'AUTH_SESSION_EXPIRED');
+        }
         this.accessToken = session.accessToken;
-        const user = session.user ?? await this.requestWithAuth<AuthUser>('/auth/me', {}, false);
+        this.userId = user.id;
         return { ...session, user };
       })
       .catch(() => {
-        this.accessToken = null;
+        if (this.identityEpoch === epoch) this.retireIdentity();
         return null;
       })
       .finally(() => {
-        this.refreshPromise = null;
+        if (this.refreshPromise === refresh) this.refreshPromise = null;
       });
-    const session = await this.refreshPromise;
+    this.refreshPromise = refresh;
+    const session = await refresh;
     if (!session) throw new ApiClientError('Session expired', 401, 'AUTH_SESSION_EXPIRED');
     return session;
   }
@@ -156,45 +190,51 @@ export class AuthApi {
     path: string,
     init: RequestInit = {},
     retry = true,
+    epoch = this.identityEpoch,
   ): Promise<T> {
+    this.assertCurrent(epoch, init.signal);
     const headers = new Headers(init.headers);
     if (this.accessToken) headers.set('Authorization', 'Bearer ' + this.accessToken);
     try {
-      return await this.request<T>(path, { ...init, headers });
+      return await this.request<T>(path, { ...init, headers }, epoch);
     } catch (error) {
+      this.assertCurrent(epoch, init.signal);
       if (!(error instanceof ApiClientError) || error.status !== 401 || !retry || path === '/auth/refresh') {
         throw error;
       }
       await this.refreshAccess();
-      return this.requestWithAuth<T>(path, init, false);
+      this.assertCurrent(epoch, init.signal);
+      return this.requestWithAuth<T>(path, init, false, epoch);
     }
   }
 
-  private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  private async request<T>(path: string, init: RequestInit = {}, epoch?: number): Promise<T> {
+    this.assertCurrent(epoch, init.signal);
     const headers = new Headers(init.headers);
     headers.set('Accept', 'application/json');
     const method = (init.method ?? 'GET').toUpperCase();
     if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
     if (method !== 'GET' && method !== 'HEAD') {
       const base = resolveApiBaseUrl(import.meta.env.VITE_API_BASE_URL);
-      const crossOrigin = new URL(base, window.location.origin).origin !== window.location.origin;
-      // Re-read for each mutation: refresh rotates the API-host CSRF cookie.
-      // Never fall back to an apex cookie when the API is on another origin.
+      const sameOriginCookie = sameOriginCsrfToken(base);
       const needsSessionCsrf = path === '/auth/refresh' || path === '/auth/logout' ||
         path === '/auth/logout-all' || headers.has('Authorization');
-      const csrf = crossOrigin && needsSessionCsrf
+      const csrf = sameOriginCookie === undefined && needsSessionCsrf
         ? (await apiClient.request<{ csrfToken: string | null }>('/auth/csrf', {
           credentials: 'include', cache: 'no-store',
         })).csrfToken
-        : crossOrigin ? null : readCookie('cdn_csrf');
+        : sameOriginCookie === undefined ? null : sameOriginCookie;
       headers.delete('X-CSRF-Token');
       if (csrf) headers.set('X-CSRF-Token', csrf);
     }
-    return apiClient.request<T>(path, {
+    this.assertCurrent(epoch, init.signal);
+    const result = await apiClient.request<T>(path, {
       ...init,
       headers,
       credentials: 'include',
     });
+    this.assertCurrent(epoch, init.signal);
+    return result;
   }
 }
 
@@ -203,6 +243,13 @@ function jsonRequest(method: string, input: JsonValue): RequestInit {
     method,
     body: JSON.stringify(input),
   };
+}
+
+/** Undefined means another API origin: callers must use that API's token,
+ * never an apex cookie. Same-origin requests re-read the double-submit cookie. */
+export function sameOriginCsrfToken(baseUrl: string): string | null | undefined {
+  if (new URL(baseUrl, window.location.origin).origin !== window.location.origin) return undefined;
+  return readCookie('cdn_csrf');
 }
 
 function readCookie(name: string): string | null {

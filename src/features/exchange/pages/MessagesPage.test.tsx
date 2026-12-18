@@ -186,3 +186,35 @@ it('localizes inbox metadata and current-pair information in English', async () 
     expect(screen.getByText(/^Updated /)).toBeInTheDocument();
   } finally { localStorage.removeItem(UI_LOCALE_STORAGE_KEY); }
 });
+
+it.each([401,403,404])('keeps a retryable file across network recovery but purges it on %s', async status=>{
+  localStorage.setItem(UI_LOCALE_STORAGE_KEY,'en');
+  const source=api();let options!:MessageStreamOptions;
+  const client={connect:vi.fn((next:MessageStreamOptions)=>{options=next;return new Promise<void>(()=>undefined);})};
+  const ready={id:'draft-file',state:'READY' as const,format:'TEXT' as const,expectedBytes:1,filename:'retry.txt',caption:'',alt:'',metadataVersion:0,expiresAt:'2099-01-01T00:00:00Z'};
+  const files={initiate:vi.fn().mockRejectedValueOnce(new TypeError('offline')).mockResolvedValue(ready),status:vi.fn(),upload:vi.fn(),finalize:vi.fn(),remove:vi.fn()};
+  try {
+    render(<UiLocaleProvider><MemoryRouter><MessagesPageView api={source} actor='A' conversationId='room' streamAuth={session} streamClient={client} attachments={{api:files,enabled:true,allowedFormats:['TEXT']}}/></MemoryRouter></UiLocaleProvider>);
+    const input=await screen.findByRole('textbox',{name:'Message'});
+    await userEvent.type(input,'unsent draft');
+    await userEvent.upload(screen.getByLabelText('Add files',{selector:'input'}),new File(['A'],'retry.txt',{type:'text/plain'}));
+    const retry=await screen.findByRole('button',{name:'Retry: retry.txt'});
+    const uploadId=files.initiate.mock.calls[0][0].clientUploadId;
+    vi.mocked(source.get).mockRejectedValueOnce(new TypeError('offline'));
+    await act(async()=>{options.onHint('2');});
+    await waitFor(()=>expect(screen.getByRole('textbox',{name:'Message'})).toBeDisabled());
+    expect(input).toHaveValue('unsent draft');expect(retry).toBeDisabled();
+    expect(screen.getByText('retry.txt')).toBeInTheDocument();
+    await act(async()=>{options.onHint('3');});
+    await waitFor(()=>expect(input).toBeEnabled());
+    expect(screen.getByText('retry.txt')).toBeInTheDocument();
+    await userEvent.click(within(screen.getByRole('list',{name:'Attachments'})).getByRole('button',{name:'Retry: retry.txt'}));
+    await waitFor(()=>expect(files.initiate).toHaveBeenCalledTimes(2));
+    expect(files.initiate.mock.calls[1][0].clientUploadId).toBe(uploadId);
+    await waitFor(()=>expect(screen.queryByRole('button',{name:'Retry: retry.txt'})).not.toBeInTheDocument());
+    vi.mocked(source.get).mockRejectedValue(new ApiClientError('denied',status,'MESSAGE_UNAVAILABLE'));
+    await act(async()=>{options.onHint('4');});
+    await waitFor(()=>expect(screen.queryByRole('textbox')).not.toBeInTheDocument());
+    expect(screen.queryByText('retry.txt')).not.toBeInTheDocument();
+  } finally {localStorage.removeItem(UI_LOCALE_STORAGE_KEY);}
+});

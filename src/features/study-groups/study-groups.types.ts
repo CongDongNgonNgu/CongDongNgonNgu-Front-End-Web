@@ -1,3 +1,4 @@
+import type { AttachmentReference } from '../attachments/attachment.types';
 import type {
   MessageContextCard,
   MessageContextType,
@@ -20,6 +21,8 @@ export interface GroupMember {
   joinedAt: string;
 }
 export interface GroupText {
+  hasRemovedAttachments?:boolean;
+  attachments?: AttachmentReference[];
   sequence?: string;
   context?: MessageContextCard | null;
   id: string;
@@ -54,6 +57,7 @@ export interface GroupPage<T> {
 }
 
 export interface GroupWriteInput {
+  attachmentIds?: string[];
   body?: string;
   clientMessageId?: string;
   contextType?: MessageContextType;
@@ -65,6 +69,7 @@ export interface GroupSyncInput {
   limit?: number;
 }
 export interface GroupSyncPage {
+  renderedItems?: GroupText[];
   groupRole: GroupRole;
   groupStatus: "ACTIVE";
   items: GroupText[];

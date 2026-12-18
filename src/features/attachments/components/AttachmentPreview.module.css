@@ -1,0 +1,5 @@
+.preview { min-width:0; max-width:100%; display:grid; justify-items:start; gap:var(--space-2); margin:0; }
+.preview img,.preview video { display:block; max-width:100%; max-height:24rem; object-fit:contain; border-radius:var(--radius-control); }
+.preview figcaption { color:var(--color-text-secondary); font-size:var(--font-size-sm); overflow-wrap:anywhere; }
+.preview a { min-height:2.75rem; display:inline-flex; align-items:center; color:var(--color-brand-navy); }
+.error { margin:0; color:var(--color-text-secondary); font-size:var(--font-size-sm); }

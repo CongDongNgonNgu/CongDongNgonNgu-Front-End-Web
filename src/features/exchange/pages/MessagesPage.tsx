@@ -1,3 +1,4 @@
+import { attachmentCapabilities } from '../../attachments/attachment-capabilities';
 import { useMemo } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthProvider';
@@ -10,6 +11,7 @@ import { ConversationPanel, type ConversationPanelProps } from '../components/Co
 import styles from './MessagesPage.module.css';
 
 interface Props {
+  attachments?: ConversationPanelProps['attachments'];
   api: MessagingApiContract & Partial<MessageContextApi>; actor?: string; actorName?: string; authLoading?: boolean; conversationId?: string;
   streamAuth: ConversationPanelProps['streamAuth']; streamClient?: ConversationPanelProps['streamClient'];
 }
@@ -18,11 +20,11 @@ export function MessagesPage() {
   const { conversationId } = useParams<{ conversationId: string }>();
   const api = useMemo(() => new MessagingApi(auth.api), [auth.api]);
   const streamAuth = useMemo(() => ({ getAccessToken: () => auth.api.getAccessToken(), refresh: auth.refresh }), [auth.api, auth.refresh]);
-  return <MessagesPageView api={api} actor={auth.status === 'authenticated' ? auth.user?.id : undefined}
+  return <MessagesPageView attachments={attachmentCapabilities} api={api} actor={auth.status === 'authenticated' ? auth.user?.id : undefined}
     actorName={auth.status === 'authenticated' ? auth.user?.displayName : undefined} authLoading={auth.status === 'loading'} conversationId={conversationId} streamAuth={streamAuth}/>;
 }
 
-export function MessagesPageView({ api, actor, actorName, authLoading = false, conversationId, streamAuth, streamClient }: Props) {
+export function MessagesPageView({ api, actor, actorName, authLoading = false, conversationId, streamAuth, streamClient, attachments }: Props) {
   const { t } = useUiLocale();
   const list = useConversations(api, actor);
   return <section className={styles.page} aria-labelledby='messages-title'>
@@ -35,7 +37,7 @@ export function MessagesPageView({ api, actor, actorName, authLoading = false, c
       {conversationId && <Link className={`${styles.link} ${styles.back}`} to='/exchange/conversations'>← {t('exchange.messaging.list')}</Link>}
       <div className={`${styles.layout} ${conversationId ? styles.selected : ''}`}>
         <ConversationInbox list={list} selected={conversationId}/>
-        {conversationId ? <ConversationPanel key={actor + ':' + conversationId} api={api} id={conversationId} actor={actor} actorName={actorName} streamAuth={streamAuth} streamClient={streamClient} onConversationChange={list.refresh}/>
+        {conversationId ? <ConversationPanel attachments={attachments} key={actor + ':' + conversationId} api={api} id={conversationId} actor={actor} actorName={actorName} streamAuth={streamAuth} streamClient={streamClient} onConversationChange={list.refresh}/>
           : <div className={styles.prompt}><p>{t('exchange.messaging.select')}</p></div>}
       </div>
     </>}

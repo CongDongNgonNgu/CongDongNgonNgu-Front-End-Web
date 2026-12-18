@@ -117,3 +117,76 @@ describe('owned message history and reconciliation', () => {
     expect(view.result.current.messages.map(item => item.sequence)).toEqual(['1']);
   });
 });
+
+it('replaces omitted refs on a fresh parent projection', async () => {
+  const source = api();
+  const original = { ...message('1'), attachments: [{ id: 'blob', format: 'IMAGE' as const, caption: '', alt: '' }] };
+  vi.mocked(source.history).mockResolvedValueOnce({ ...page(['1']), items: [original] });
+  const view = renderHook(() => useMessageThread(source, 'room', 'actor'));
+  await waitFor(() => expect(view.result.current.messages).toHaveLength(1));
+  await act(() => view.result.current.reconcile());
+  expect(view.result.current.messages[0].attachments).toBeUndefined();
+});
+
+it('refreshes visible attachment projections on version drift while preserving forward history',async()=>{
+  const source=api(),original={...message('1'),attachments:[{id:'blob',format:'IMAGE' as const,caption:'private',alt:''}]};
+  vi.mocked(source.history).mockResolvedValueOnce({...page(['1']),items:[original]}).mockImplementation(async(_id,input)=>({...page([]),renderedItems:input?.renderedIds?.map(()=>({...message('1'),attachments:[],hasRemovedAttachments:true}))}));
+  const view=renderHook(()=>useMessageThread(source,'room','actor'));await waitFor(()=>expect(view.result.current.messages).toHaveLength(1));
+  act(()=>view.result.current.setRenderedIds(['message-1']));await waitFor(()=>expect(view.result.current.messages[0].hasRemovedAttachments).toBe(true));
+  expect(view.result.current.messages[0].attachments).toEqual([]);expect(view.result.current.readThroughSequence).toBe('1');
+  expect(source.history).toHaveBeenLastCalledWith('room',{after:'tail',limit:50,renderedIds:['message-1']},expect.any(AbortSignal));
+  const calls=vi.mocked(source.history).mock.calls.length;act(()=>view.result.current.setRenderedIds(['message-1']));expect(source.history).toHaveBeenCalledTimes(calls);
+  await act(()=>view.result.current.reconcile());expect(source.history).toHaveBeenLastCalledWith('room',{after:'tail',limit:50},expect.any(AbortSignal));
+  const summary=await source.get('room');vi.mocked(source.get).mockResolvedValue({...summary,changeVersion:'2'});
+  await act(()=>view.result.current.reconcile());expect(source.history).toHaveBeenLastCalledWith('room',{after:'tail',limit:50,renderedIds:['message-1']},expect.any(AbortSignal));
+});
+
+it('batches a finite visible snapshot by20 and never moves history cursors from projection-only responses',async()=>{
+  const source=api(),all=Array.from({length:21},(_,i)=>message(String(i+1)));
+  vi.mocked(source.history).mockResolvedValueOnce({...page([],'tail21'),items:all}).mockImplementation(async(_id,input)=>({...page([],input?.limit===1?'projection-only-tail':'tail21'),renderedItems:input?.renderedIds?.map(id=>({...all.find(row=>row.id===id)!,attachments:[],hasRemovedAttachments:true}))}));
+  const view=renderHook(()=>useMessageThread(source,'room','actor'));await waitFor(()=>expect(view.result.current.messages).toHaveLength(21));
+  act(()=>view.result.current.setRenderedIds(all.map(row=>row.id)));await waitFor(()=>expect(view.result.current.messages.every(row=>row.hasRemovedAttachments)).toBe(true));
+  const projectionCalls=vi.mocked(source.history).mock.calls.filter(call=>call[1]?.renderedIds);
+  expect(projectionCalls.map(call=>call[1]?.renderedIds?.length)).toEqual([20,1]);
+  expect(projectionCalls[1][1]).toEqual({after:'tail21',limit:1,renderedIds:['message-21']});
+  await act(()=>view.result.current.reconcile());expect(source.history).toHaveBeenLastCalledWith('room',{after:'tail21',limit:50},expect.any(AbortSignal));
+});
+it('refreshes a newly visible older row without dropping history or replacing the forward cursor',async()=>{
+  const source=api();vi.mocked(source.history).mockResolvedValueOnce(page(['2'],'tail2','older')).mockResolvedValueOnce(page(['1'],'older-tail')).mockImplementation(async(_id,input)=>({...page([],'tail2'),renderedItems:input?.renderedIds?.map(()=>({...message('1'),attachments:[],hasRemovedAttachments:true}))}));
+  const view=renderHook(()=>useMessageThread(source,'room','actor'));await waitFor(()=>expect(view.result.current.hasOlder).toBe(true));await act(()=>view.result.current.loadOlder());
+  act(()=>view.result.current.setRenderedIds(['message-1']));await waitFor(()=>expect(view.result.current.messages[0].hasRemovedAttachments).toBe(true));
+  expect(view.result.current.messages.map(row=>row.id)).toEqual(['message-1','message-2']);expect(view.result.current.readThroughSequence).toBe('2');
+  expect(source.history).toHaveBeenLastCalledWith('room',{after:'tail2',limit:50,renderedIds:['message-1']},expect.any(AbortSignal));
+});
+it('fails closed on a foreign rendered projection instead of adding it to history',async()=>{
+  const source=api();vi.mocked(source.history).mockResolvedValueOnce(page(['1'])).mockResolvedValueOnce({...page([]),renderedItems:[message('99')]});
+  const view=renderHook(()=>useMessageThread(source,'room','actor'));await waitFor(()=>expect(view.result.current.messages).toHaveLength(1));act(()=>view.result.current.setRenderedIds(['message-1']));
+  await waitFor(()=>expect(view.result.current.error).toBe(true));expect(view.result.current.messages).toEqual([]);
+});
+it('aborts a rendered refresh on account change and ignores both its late result and retired visibility callback',async()=>{
+  const source=api();let finish!:(value:ReturnType<typeof page>)=>void;
+  vi.mocked(source.history).mockResolvedValueOnce(page(['1'])).mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;})).mockResolvedValue(page(['2']));
+  const view=renderHook(({actor})=>useMessageThread(source,'room',actor),{initialProps:{actor:'A'}});await waitFor(()=>expect(view.result.current.messages).toHaveLength(1));
+  const retired=view.result.current.setRenderedIds;act(()=>retired(['message-1']));await waitFor(()=>expect(source.history).toHaveBeenCalledTimes(2));const signal=vi.mocked(source.history).mock.calls[1][2]!;
+  view.rerender({actor:'B'});expect(signal.aborted).toBe(true);await waitFor(()=>expect(view.result.current.messages[0]?.id).toBe('message-2'));
+  await act(async()=>finish(page(['99'])));act(()=>retired(['message-1']));expect(view.result.current.messages.map(row=>row.id)).toEqual(['message-2']);
+});
+
+it.each([
+  ['get', new TypeError('offline')],
+  ['history', new TypeError('offline')],
+  ['get', new ApiClientError('temporarily unavailable',503,'HTTP_503')],
+  ['history', new ApiClientError('rate limited',429,'HTTP_429')],
+] as const)('retains authorized history and its cursor after transient %s failure',async(method,error)=>{
+  const source=api(),view=renderHook(()=>useMessageThread(source,'room','actor'));
+  await waitFor(()=>expect(view.result.current.messages).toHaveLength(1));
+  vi.mocked(source[method]).mockRejectedValueOnce(error);
+  await act(()=>view.result.current.reconcile());
+  expect(view.result.current.error).toBe(true);
+  expect(view.result.current.unavailable).toBe(false);
+  expect(view.result.current.summary?.id).toBe('room');
+  expect(view.result.current.messages.map(row=>row.id)).toEqual(['message-1']);
+  await act(()=>view.result.current.reconcile());
+  expect(view.result.current.error).toBe(false);
+  expect(source.history).toHaveBeenLastCalledWith('room',{after:'tail',limit:50},expect.any(AbortSignal));
+});

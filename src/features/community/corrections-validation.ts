@@ -77,7 +77,7 @@ export function validateQuestionInput(input: QuestionFormInput, locale: UiLocale
 }
 
 export function buildCorrectionRequestPayload(
-  input: CorrectionRequestFormInput,
+  input: CorrectionRequestFormInput, attachmentIds: readonly string[] = [],
 ): CorrectionRequestInput {
   const payload: CorrectionRequestInput = {
     languageCode: input.languageCode,
@@ -88,10 +88,11 @@ export function buildCorrectionRequestPayload(
   if (input.context.trim()) payload.context = input.context;
   if (input.cefrLevel) payload.cefrLevel = input.cefrLevel as CommunityCefrLevel;
   if (input.topic.trim()) payload.topic = input.topic;
+  if (attachmentIds.length) payload.attachmentIds = [...attachmentIds];
   return payload;
 }
 
-export function buildQuestionPayload(input: QuestionFormInput): QuestionInput {
+export function buildQuestionPayload(input: QuestionFormInput, attachmentIds: readonly string[] = []): QuestionInput {
   const payload: QuestionInput = {
     languageCode: input.languageCode,
     content: input.content,
@@ -99,6 +100,7 @@ export function buildQuestionPayload(input: QuestionFormInput): QuestionInput {
   };
   if (input.cefrLevel) payload.cefrLevel = input.cefrLevel as CommunityCefrLevel;
   if (input.topic.trim()) payload.topic = input.topic;
+  if (attachmentIds.length) payload.attachmentIds = [...attachmentIds];
   return payload;
 }
 

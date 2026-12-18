@@ -52,3 +52,16 @@ describe('MessagingApi protected contract', () => {
     for (const [, init] of requestProtected.mock.calls) expect(init.signal).toBe(signal);
   });
 });
+
+it('sends only ordered attachment IDs alongside the original parent fields', async () => {
+  const requestProtected = vi.fn().mockResolvedValue({});
+  const api = new MessagingApi({ requestProtected });
+  await api.send('room', { clientMessageId: 'attempt', text: 'hello', attachmentIds: ['b','a'], providerUrl: 'forged' } as Parameters<MessagingApi['send']>[1]);
+  expect(JSON.parse(requestProtected.mock.calls[0][1].body)).toEqual({ clientMessageId: 'attempt', text: 'hello', attachmentIds: ['b','a'] });
+});
+
+it('serializes a bounded requested message projection set alongside its unchanged history cursor',async()=>{
+  const requestProtected=vi.fn().mockResolvedValue({});const api=new MessagingApi({requestProtected});
+  await api.history('room',{after:'cursor',limit:50,renderedIds:['one','two']});
+  expect(requestProtected).toHaveBeenCalledWith('/exchange/conversations/room/messages?limit=50&after=cursor&renderedIds=one%2Ctwo',{});
+});

@@ -1,3 +1,4 @@
+import { useAttachmentComposer, type AttachmentComposerOptions } from '../../attachments';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Avatar } from '../../../components/ui/Surface';
@@ -16,11 +17,12 @@ import styles from './ConversationPanel.module.css';
 
 type StreamOptions = Parameters<typeof useMessageStream>[0];
 export interface ConversationPanelProps {
+  attachments?: Pick<AttachmentComposerOptions, 'api' | 'enabled' | 'allowedFormats'>;
   api: MessagingApiContract & Partial<MessageContextApi>; id: string; actor: string; actorName?: string;
   streamAuth: StreamOptions['auth']; streamClient?: StreamOptions['client'];
   onConversationChange?: () => Promise<void>;
 }
-export function ConversationPanel({ api, id, actor, actorName, streamAuth, streamClient, onConversationChange }: ConversationPanelProps) {
+export function ConversationPanel({ api, id, actor, actorName, streamAuth, streamClient, onConversationChange, attachments }: ConversationPanelProps) {
   const { t } = useUiLocale();
   const thread = useMessageThread(api, id, actor);
   const contextQueue = useMessageContexts(api, id, actor, thread.loading);
@@ -28,7 +30,12 @@ export function ConversationPanel({ api, id, actor, actorName, streamAuth, strea
   useEffect(() => { if (thread.summary || thread.unavailable) void onConversationChange?.(); },
     [thread.summary?.changeVersion, thread.unavailable, onConversationChange]);
   const enabled = !!thread.summary && !thread.error && !thread.unavailable;
-  const composer = useMessageComposer(api, id, actor, enabled, thread.acceptSent);
+  const attachmentComposer = useAttachmentComposer({ ...attachments, actorKey: actor,
+    scope: { kind: 'DIRECT_MESSAGE', conversationId: id },
+    // Transient history errors suspend the UI without retiring its local files.
+    enabled: Boolean(attachments?.enabled && thread.summary && !thread.unavailable), contextKey: String(thread.unavailable) });
+  const composer = useMessageComposer(api, id, actor, enabled, thread.acceptSent,
+    { readyIds: attachmentComposer.readyIds, canSubmit: attachmentComposer.canSubmit, onBound: attachmentComposer.reset }, thread.unavailable);
   const stream = useMessageStream({ auth: streamAuth, client: streamClient, conversationId: id, actor,
     enabled: !thread.unavailable, onReconcile: thread.reconcile });
   useVisibleMessageRead({ api, conversationId: id, actor, sequence: thread.readThroughSequence,
@@ -48,9 +55,12 @@ export function ConversationPanel({ api, id, actor, actorName, streamAuth, strea
       </header>
       {stream !== 'connected' && <p className={styles.status} role='status'>{t(stream === 'connecting' ? 'exchange.messaging.connecting' : stream === 'unavailable' ? 'exchange.messaging.unavailable' : stream === 'offline' ? 'exchange.messaging.updatesInterrupted' : 'exchange.messaging.reconnecting')}</p>}
       <MessageTimeline messages={thread.messages} actor={actor} partner={thread.summary.partner.displayName}
+        onRenderedIdsChange={thread.setRenderedIds}
+        accessKey={JSON.stringify([actor,id,thread.summary.partner.userId])}
+        attachmentRemoval={{enabled:Boolean(attachments?.enabled&&enabled),api:attachments?.api,onRemoved:thread.reconcile}}
         contextQueue={contextQueue}
         hasOlder={thread.hasOlder} loading={thread.loading} onLoadOlder={thread.loadOlder} onAtLatestChange={setAtLatest}/>
-      <MessageComposer composer={composer} enabled={enabled} onSubmit={submit}/>
+      <MessageComposer composer={composer} attachments={attachmentComposer} enabled={enabled} onSubmit={submit}/>
     </>}
   </section>;
 }

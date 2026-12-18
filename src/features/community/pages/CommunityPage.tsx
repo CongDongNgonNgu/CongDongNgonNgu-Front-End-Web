@@ -1,3 +1,5 @@
+import { attachmentCapabilities } from '../../attachments/attachment-capabilities';
+import type { AttachmentComposerOptions } from '../../attachments';
 import { CommunitySocialNavigation } from '../components/CommunitySocialNavigation';
 import { CommunityLanguageDiscoveryCard } from '../components/CommunityLanguageDiscoveryCard';
 import { CommunitySearchForm } from '../components/CommunitySearchForm';
@@ -21,6 +23,7 @@ import styles from './CommunityPage.module.css';
 export interface CommunityPageApi extends CommunityFeedApiPort, CommunityComposerApiPort, CommunityPostActionsApi {}
 
 interface CommunityPageProps {
+  attachments?: Pick<AttachmentComposerOptions, 'api' | 'enabled' | 'allowedFormats'>;
   api?: CommunityPageApi;
   catalogApi?: {
     listLanguages: (search?: string) => Promise<LanguageCatalogItem[]>;
@@ -33,13 +36,14 @@ interface CommunityPageViewProps extends CommunityPageProps {
   onAuthRequired: () => void;
 }
 
-export function CommunityPage({ api = communityApi, catalogApi = languageApi }: CommunityPageProps) {
+export function CommunityPage({ api = communityApi, catalogApi = languageApi, attachments = attachmentCapabilities }: CommunityPageProps) {
   const { status, user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   return (
     <CommunityPageView
       api={api}
+      attachments={attachments}
       catalogApi={catalogApi}
       authenticated={status === 'authenticated'}
       actorId={user?.id}
@@ -53,6 +57,7 @@ export function CommunityPageView({
   catalogApi = languageApi,
   authenticated,
   actorId,
+  attachments,
   onAuthRequired,
 }: CommunityPageViewProps) {
   const { t, locale } = useUiLocale();
@@ -223,6 +228,7 @@ export function CommunityPageView({
                 <CommunityPostCard
                   key={post.id}
                   post={post}
+                  actorId={actorId}
                   api={api}
                   authenticated={authenticated}
                   onAuthRequired={onAuthRequired}
@@ -263,6 +269,9 @@ export function CommunityPageView({
       </div>
 
       <CommunityComposer
+        key={actorId ?? 'anonymous'}
+        actorId={actorId}
+        attachments={attachments}
         open={composerOpen}
         authenticated={authenticated}
         languages={languages}

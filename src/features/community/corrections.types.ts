@@ -28,6 +28,7 @@ export const CORRECTION_INTENT_HELP: Record<CorrectionIntent, string> = {
 };
 
 export interface CorrectionRequestInput {
+  attachmentIds?: string[];
   languageCode: string;
   originalText: string;
   correctionIntent: CorrectionIntent;
@@ -38,6 +39,7 @@ export interface CorrectionRequestInput {
 }
 
 export interface QuestionInput {
+  attachmentIds?: string[];
   languageCode: string;
   content: string;
   cefrLevel?: CommunityCefrLevel;

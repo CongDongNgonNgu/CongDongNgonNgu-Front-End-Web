@@ -1,4 +1,6 @@
-﻿import { useMemo, useRef, useState, type FormEvent } from "react";
+import { attachmentCopy } from '../../attachments/attachment-copy';
+import { AttachmentComposer, AttachmentEntry, useAttachmentComposer, type AttachmentComposerOptions } from '../../attachments';
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import { Avatar } from "../../../components/ui/Surface";
 import { Button } from "../../../components/ui/Button";
 import { Textarea, TextInput } from "../../../components/ui/FormControls";
@@ -20,17 +22,24 @@ export function GroupTextPanel({
   texts,
   busy,
   onWrite,
-  onAction,
+  onAction, onAttachmentRemoved,
   contextQueue,
+  actorKey, groupId, contextKey, attachments,
 }: {
+  actorKey?: string; groupId?: string; contextKey?: string;
+  attachments?: Pick<AttachmentComposerOptions, 'api' | 'enabled' | 'allowedFormats'>;
   role: GroupRole;
   texts: GroupText[];
   busy: boolean;
+  onAttachmentRemoved?:()=>void|Promise<void>;
   onWrite: (input: GroupWriteInput) => Promise<boolean>;
   onAction: (action: "hide" | "report", id: string) => void;
   contextQueue?: MessageContextRefresh | null;
 }) {
-  const { t, formatDate } = useUiLocale();
+  const { t, formatDate, locale } = useUiLocale();
+  const attachmentComposer = useAttachmentComposer({ ...attachments, actorKey: actorKey ?? null,
+    scope: { kind: 'STUDY_GROUP', groupId: groupId ?? '' }, contextKey,
+    enabled: Boolean(attachments?.enabled && actorKey && groupId) });
   const [body, setBody] = useState(""),
     [link, setLink] = useState(""),
     [shareOpen, setShareOpen] = useState(false);
@@ -42,7 +51,7 @@ export function GroupTextPanel({
     sendingRef = useRef(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || sendingRef.current) return;
+    if (busy || sendingRef.current || !attachmentComposer.canSubmit) return;
     const text = body.trim(),
       reference = link.trim() ? parseLearningReference(link) : null;
     if (link.trim() && !reference) {
@@ -60,6 +69,7 @@ export function GroupTextPanel({
     setSending(true);
     const input = attempt.input({
       ...(text ? { body: text } : {}),
+      ...(attachmentComposer.readyIds.length ? { attachmentIds: [...attachmentComposer.readyIds] } : {}),
       ...(reference
         ? { contextType: reference.type, contextId: reference.id }
         : {}),
@@ -67,6 +77,7 @@ export function GroupTextPanel({
     try {
       if (await onWrite(input)) {
         attempt.clear();
+        attachmentComposer.reset();
         setBody("");
         setLink("");
         setShareOpen(false);
@@ -101,6 +112,10 @@ export function GroupTextPanel({
             </header>
             {text.hidden ? <p>{t("groups.hidden")}</p> : null}
             <p className={styles.body}>{text.body}</p>
+            {text.attachments?.map(attachment => <AttachmentEntry key={attachment.id} attachment={attachment} canRemove={Boolean(attachments?.enabled&&!text.hidden&&actorKey===text.author.userId)} removeApi={attachments?.api} onRemoved={onAttachmentRemoved}
+              authenticated={true} allowed={Boolean(actorKey && groupId)}
+              accessKey={JSON.stringify([actorKey,groupId,contextKey,text.id,text.hidden,role])}/>)}
+          {text.hasRemovedAttachments&&<p role='status'>{attachmentCopy(locale).removed}</p>}
             {text.context ? (
               <MessageContextCard
                 queue={contextQueue ?? null}
@@ -181,7 +196,8 @@ export function GroupTextPanel({
             />
           </div>
         ) : null}
-        <Button type="submit" loading={sending} disabled={busy}>
+        <AttachmentComposer composer={attachmentComposer} disabled={disabled}/>
+        <Button type="submit" loading={sending} disabled={busy || !attachmentComposer.canSubmit}>
           {t(failed ? "groups.collaboration.retry" : "groups.post")}
         </Button>
       </form>
