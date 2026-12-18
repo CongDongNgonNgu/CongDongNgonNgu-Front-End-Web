@@ -13,7 +13,7 @@ for(const failure of cases)test('real-directory release and recovery: '+failure,
   fs.writeFileSync(path.join(base,'.env'),'PRIVATE_FIXTURE_UNCHANGED=yes\n',{mode:0o600});const envStat=fs.statSync(path.join(base,'.env'));
   fs.writeFileSync(path.join(release,'.source-sha'),sha);fs.writeFileSync(path.join(release,'package.json'),'{"dependencies":{}}');
   const oldInode=fs.statSync(old).ino;
-  for(const name of ['exchange.py','release-assets.cjs'])fs.copyFileSync(path.join(__dirname,name),path.join(release,'scripts','deploy',name));
+  for(const name of ['exchange.py','release-assets.cjs','build-profile.cjs'])fs.copyFileSync(path.join(__dirname,name),path.join(release,'scripts','deploy',name));
   fs.writeFileSync(path.join(release,'scripts','deploy','verify.cjs'),`const fs=require('node:fs');if(process.env.FAILURE==='health'&&fs.readFileSync(process.env.TEST_BASE+'/dist/index.html','utf8')==='new index')process.exitCode=1;`);
   const scripts={
    id:'echo cdnn-deploy',

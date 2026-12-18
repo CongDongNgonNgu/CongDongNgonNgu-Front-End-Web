@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
+profile=${DEPLOY_PROFILE:-production}
+[[ "$profile" == production || "$profile" == phase30-test ]]
 [[ "$APPROVED_SHA" =~ ^[0-9a-f]{40}$ ]]
 [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
 [[ "$CDNN_SSH_USER" == cdnn-deploy && "$CDNN_SSH_HOST" == 103.173.226.189 ]]
@@ -23,4 +25,4 @@ digest=$(sha256sum "$scratch/source.tar" | cut -d ' ' -f 1)
 # Send fixed shell programs through stdin; every substituted value is validated hex/digits or a fixed path.
 printf 'umask 077\nid -un | grep -qx cdnn-deploy\nmkdir -p /var/www/congdongngonngu/frontend/.releases\nmkdir "%s"\n' "$release" | ssh "${options[@]}" "$target" 'bash -seu'
 scp "${options[@]}" "$scratch/source.tar" "$target:$release/source.tar"
-printf 'cd "%s"\necho "%s  source.tar" | sha256sum -c -\ntar -xf source.tar\nrm source.tar\necho "%s" > .source-sha\nbash scripts/deploy/release.sh "%s" "%s-%s"\n' "$release" "$digest" "$APPROVED_SHA" "$APPROVED_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" | ssh "${options[@]}" "$target" 'bash -seu'
+printf 'cd "%s"\necho "%s  source.tar" | sha256sum -c -\ntar -xf source.tar\nrm source.tar\necho "%s" > .source-sha\nbash scripts/deploy/release.sh "%s" "%s-%s" "%s"\n' "$release" "$digest" "$APPROVED_SHA" "$APPROVED_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$profile" | ssh "${options[@]}" "$target" 'bash -seu'
