@@ -3,6 +3,8 @@ set -euo pipefail
 umask 077
 sha=$1
 run=$2
+profile=${3:-production}
+[[ "$profile" == production || "$profile" == phase30-test ]]
 [[ "$sha" =~ ^[0-9a-f]{40}$ && "$run" =~ ^[0-9]+-[0-9]+$ ]]
 test "$(id -un)" = cdnn-deploy
 base=/var/www/congdongngonngu/frontend
@@ -20,11 +22,11 @@ test ! -e "$candidate" && test ! -L "$candidate"
 test ! -e "$rollback" && test ! -L "$rollback"
 node scripts/deploy/release-assets.cjs reserve "$base"
 npm ci --include=dev
-VITE_API_BASE_URL=https://api.congdongngonngu.vn/api/v1 npm run build
+node scripts/deploy/build-profile.cjs build "$profile"
 npm audit --omit=dev --audit-level=moderate
-node scripts/deploy/verify.cjs artifact
+node scripts/deploy/verify.cjs artifact "$profile"
 node scripts/deploy/release-assets.cjs space "$base" "$base/dist" "$release/dist"
-printf '{"sha":"%s"}\n' "$sha" > dist/cdnn-release.json
+printf '{"sha":"%s","profile":"%s"}\n' "$sha" "$profile" > dist/cdnn-release.json
 node scripts/deploy/release-assets.cjs assets "$base/dist/assets" "$release/dist/assets"
 # Retain an exact original and a separate rollback union for clients that saw new hashes.
 cp -a "$base/dist" "$rollback"
@@ -42,7 +44,7 @@ new_inode=$(stat -c '%d:%i' "$candidate")
 rollback_inode=$(stat -c '%d:%i' "$rollback")
 verify() {
   for attempt in $(seq 1 12); do
-    if node scripts/deploy/verify.cjs "$1"; then return 0; fi
+    if node scripts/deploy/verify.cjs "$1" "$profile"; then return 0; fi
     printf 'Verification retry %s/12\n' "$attempt"
     sleep 5
   done
